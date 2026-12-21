@@ -11,9 +11,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class PlayCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaybackTransport _playback;
 
-        public PlayCommand(IPlaybackControl playback, TimeSpan cooldown)
+        public PlayCommand(IPlaybackTransport playback, TimeSpan cooldown)
         {
             _playback = playback;
             Cooldown = cooldown;
@@ -65,9 +65,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!pause</c> (moderators, broadcaster and privileged users): pauses the current video (<c>!play</c> continues it).</summary>
     public sealed class PauseCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaybackTransport _playback;
 
-        public PauseCommand(IPlaybackControl playback, TimeSpan cooldown)
+        public PauseCommand(IPlaybackTransport playback, TimeSpan cooldown)
         {
             _playback = playback;
             Cooldown = cooldown;
@@ -113,7 +113,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     internal static class PlayPauseTexts
     {
         /// <summary>The title of the current video with a leading space, or nothing if it is not known.</summary>
-        public static string Title(IPlaybackControl playback)
+        public static string Title(INowPlayingInfo playback)
         {
             var title = playback.Current?.Title;
             return string.IsNullOrWhiteSpace(title) ? string.Empty : $" \"{title}\"";

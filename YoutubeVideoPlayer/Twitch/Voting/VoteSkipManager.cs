@@ -23,11 +23,11 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     /// cancelled it) has no result and starts no cooldown.
     /// </para>
     /// </remarks>
-    public sealed class VoteSkipManager : IVoteDisplay, IDisposable
+    public sealed class VoteSkipManager : ISkipVote, IDisposable
     {
         private readonly IChatChannel _chat;
-        private readonly IPlaybackControl _playback;
-        private readonly SkipVoteManager _votes;
+        private readonly IPlaybackTransport _playback;
+        private readonly INextVideoVote _votes;
         private readonly Func<double> _averageChatters;
         private readonly TimeProvider _time;
         private VoteSkipSession? _session;
@@ -40,8 +40,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// <param name="percent">The share of the average chatters (1-100) that has to vote <c>!skip</c>.</param>
         public VoteSkipManager(
             IChatChannel chat,
-            IPlaybackControl playback,
-            SkipVoteManager votes,
+            IPlaybackTransport playback,
+            INextVideoVote votes,
             Func<double> averageChatters,
             TimeSpan duration,
             TimeSpan cooldown,

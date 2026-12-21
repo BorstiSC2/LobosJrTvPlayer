@@ -11,11 +11,11 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class CurrentCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly INowPlayingInfo _playback;
         private readonly Action? _showOnStream;
 
         /// <param name="showOnStream">Shows the video on stream too (the "now playing" card); called with every answer about a video.</param>
-        public CurrentCommand(IPlaybackControl playback, TimeSpan cooldown, Action? showOnStream = null)
+        public CurrentCommand(INowPlayingInfo playback, TimeSpan cooldown, Action? showOnStream = null)
         {
             _playback = playback;
             Cooldown = cooldown;

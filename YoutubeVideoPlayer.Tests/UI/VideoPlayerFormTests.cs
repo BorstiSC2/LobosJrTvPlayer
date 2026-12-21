@@ -63,7 +63,7 @@ public class VideoPlayerFormTests
                 AutoVote = new AutoVoteManager(Twitch, Playback, Votes, Time, isOtherVoteRunning: () => VoteSkip.IsRunning);
             }
 
-            Coordinator = new AppCoordinator(Playback, PlaylistManager, Twitch);
+            Coordinator = new AppCoordinator(Playback, PlaylistManager, PlaylistManager, Twitch);
             NowPlaying = new NowPlayingSchedule(Playback, Time);
             Form = new TestableForm(
                 Playback, PlaylistManager, Coordinator, Twitch, tokens, "lobosbot", AutoVote,

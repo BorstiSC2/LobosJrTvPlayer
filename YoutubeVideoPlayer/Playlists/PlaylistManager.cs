@@ -4,7 +4,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using YoutubeExplode.Playlists;
 using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.Playback;
 using YouTubeVideoPlayer.YouTube;
@@ -21,28 +20,31 @@ namespace YouTubeVideoPlayer.Playlists
     /// All public members must be called on the UI thread; downloads and file reads run on the
     /// thread pool and their results are applied back on the UI thread.
     /// </remarks>
-    public sealed class PlaylistManager : IVideoSource, IShuffleControl, IPlaylistSwitch
+    public sealed class PlaylistManager : IPlaylistManager
     {
         private readonly IYouTubeService _youtube;
-        private readonly PlaylistStore _store;
-        private readonly PlaylistCache _cache;
+        private readonly IPlaylistStore _store;
+        private readonly IPlaylistCache _cache;
         private readonly TimeProvider _time;
         private readonly List<PlaylistInfo> _playlists = new();
         private readonly Dictionary<string, Task> _loadTasks = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Task<PlaylistUpdateResult>> _updateTasks = new(StringComparer.Ordinal);
-        private readonly Random _random = new();
+        private readonly Random _random;
         private PlaylistLibrary _library = new();
         private List<string> _pool = new();
         private bool _poolShuffled = true; // IsShuffled when the pool was last built
         private bool _libraryLoadFailed;
 
         /// <param name="timeProvider">The clock for the automatic swap; <see cref="TimeProvider.System"/> by default.</param>
-        public PlaylistManager(IYouTubeService youtube, PlaylistStore store, PlaylistCache cache, TimeProvider? timeProvider = null)
+        /// <param name="random">Picks shuffled videos and random playlists; a new <see cref="Random"/> by default.</param>
+        public PlaylistManager(
+            IYouTubeService youtube, IPlaylistStore store, IPlaylistCache cache, TimeProvider? timeProvider = null, Random? random = null)
         {
             _youtube = youtube;
             _store = store;
             _cache = cache;
             _time = timeProvider ?? TimeProvider.System;
+            _random = random ?? new Random();
         }
 
         public IReadOnlyList<PlaylistInfo> Playlists => _playlists;
@@ -578,23 +580,23 @@ namespace YouTubeVideoPlayer.Playlists
         /// <summary>Looks up a playlist link on YouTube (used to pre-fill the name when adding a playlist).</summary>
         public async Task<YouTubePlaylistDetails> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken)
         {
-            var playlistId = TryParsePlaylistId(url)
+            var playlistId = YouTubeLinks.TryParsePlaylistId(url)
                 ?? throw new ArgumentException("This is not a valid YouTube playlist link.", nameof(url));
 
-            var title = await Task.Run(() => _youtube.GetPlaylistTitleAsync(playlistId.Value, cancellationToken), cancellationToken);
-            return new YouTubePlaylistDetails(playlistId.Value, title, NormalizeUrl(playlistId));
+            var title = await Task.Run(() => _youtube.GetPlaylistTitleAsync(playlistId, cancellationToken), cancellationToken);
+            return new YouTubePlaylistDetails(playlistId, title, YouTubeLinks.Playlist(playlistId));
         }
 
         /// <summary>Adds a playlist and downloads its video IDs right away.</summary>
         public async Task<PlaylistInfo> AddAsync(string title, string url)
         {
-            var playlistId = TryParsePlaylistId(url)
+            var playlistId = YouTubeLinks.TryParsePlaylistId(url)
                 ?? throw new ArgumentException("This is not a valid YouTube playlist link.", nameof(url));
 
-            if (Contains(playlistId.Value))
+            if (Contains(playlistId))
                 throw new InvalidOperationException("This playlist is already in the list.");
 
-            var entry = new PlaylistEntry { Title = title.Trim(), Url = NormalizeUrl(playlistId) };
+            var entry = new PlaylistEntry { Title = title.Trim(), Url = YouTubeLinks.Playlist(playlistId) };
             _library.Playlists.Add(entry);
             try
             {
@@ -898,7 +900,7 @@ namespace YouTubeVideoPlayer.Playlists
             {
                 PlaylistId = playlistId,
                 Title = title,
-                FetchedAtUtc = DateTime.UtcNow,
+                FetchedAtUtc = _time.GetUtcNow().UtcDateTime,
                 VideoIds = ids
             };
         }
@@ -951,22 +953,16 @@ namespace YouTubeVideoPlayer.Playlists
             if (string.IsNullOrWhiteSpace(url))
                 return null;
 
-            var key = TryParsePlaylistId(url)?.Value ?? url;
+            var key = YouTubeLinks.TryParsePlaylistId(url) ?? url;
             return Find(key);
         }
 
         private static PlaylistInfo CreateInfo(PlaylistEntry entry)
         {
-            var playlistId = TryParsePlaylistId(entry.Url);
+            var playlistId = YouTubeLinks.TryParsePlaylistId(entry.Url);
             return playlistId != null
-                ? new PlaylistInfo(entry, playlistId.Value.Value, hasValidId: true)
+                ? new PlaylistInfo(entry, playlistId, hasValidId: true)
                 : new PlaylistInfo(entry, entry.Url, hasValidId: false);
         }
-
-        public static PlaylistId? TryParsePlaylistId(string? url) =>
-            string.IsNullOrWhiteSpace(url) ? null : PlaylistId.TryParse(url.Trim());
-
-        private static string NormalizeUrl(PlaylistId playlistId) =>
-            YouTubeLinks.Playlist(playlistId.Value);
     }
 }

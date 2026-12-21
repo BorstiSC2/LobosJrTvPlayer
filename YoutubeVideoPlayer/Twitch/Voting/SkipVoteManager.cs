@@ -17,7 +17,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     /// current one: its winner is queued and plays when the current video has ended.
     /// </summary>
     /// <remarks>All members must be called on the UI thread (chat commands are delivered there).</remarks>
-    public sealed class SkipVoteManager : IVoteDisplay, IDisposable
+    public sealed class SkipVoteManager : INextVideoVote, IDisposable
     {
         /// <summary>How many videos a vote offers.</summary>
         public const int OptionCount = 3;
@@ -44,7 +44,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         private static readonly TimeSpan TitleLookupTimeout = TimeSpan.FromSeconds(10);
 
         private readonly IChatChannel _chat;
-        private readonly IPlaybackControl _playback;
+        private readonly IVideoRequests _playback;
         private readonly IVideoSource _videos;
         private readonly IYouTubeService _youtube;
         private readonly TimeSpan _duration;
@@ -58,7 +58,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// <param name="random">Source for random tie-breaks; a new <see cref="Random"/> by default.</param>
         public SkipVoteManager(
             IChatChannel chat,
-            IPlaybackControl playback,
+            IVideoRequests playback,
             IVideoSource videos,
             IYouTubeService youtube,
             TimeSpan duration,

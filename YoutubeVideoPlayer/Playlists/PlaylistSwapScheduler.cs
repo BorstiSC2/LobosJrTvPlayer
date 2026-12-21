@@ -42,8 +42,8 @@ namespace YouTubeVideoPlayer.Playlists
         /// <summary>The wait after a swap that failed (e.g. <c>playlists.json</c> could not be saved).</summary>
         public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
 
-        private readonly PlaylistManager _playlists;
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaylistRotation _playlists;
+        private readonly IVideoRequests _playback;
         private readonly Func<bool> _isVoteRunning;
         private readonly SynchronizationContext _context;
         private readonly TimeProvider _time;
@@ -64,8 +64,8 @@ namespace YouTubeVideoPlayer.Playlists
         /// The autovote's <see cref="AutoVoteManager.LeadTime"/>; <see cref="AutoVoteManager.DefaultLeadTime"/> without the Twitch bot.
         /// </param>
         public PlaylistSwapScheduler(
-            PlaylistManager playlists,
-            IPlaybackControl playback,
+            IPlaylistRotation playlists,
+            IVideoRequests playback,
             Func<bool>? isVoteRunning = null,
             TimeProvider? timeProvider = null,
             TimeSpan? autoVoteLeadTime = null)

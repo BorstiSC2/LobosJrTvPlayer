@@ -34,6 +34,17 @@ public class ChatCommandManagerTests
         Assert.Equal(new[] { "pong" }, sent);
     });
 
+    [Fact]
+    public void TwoCommandsWithTheSameName_AreRefused() => UiContext.Run(() =>
+    {
+        // Case does not matter for the routing, so it does not for the check either.
+        var error = Assert.Throws<ArgumentException>(() =>
+            new ChatCommandManager(Chat.Channel(out _), new[] { Command("ping"), Command("PING") }, Array.Empty<string>()));
+
+        Assert.Contains("!PING", error.Message);
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

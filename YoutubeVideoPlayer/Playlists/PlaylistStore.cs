@@ -4,12 +4,21 @@ using YouTubeVideoPlayer.Infrastructure;
 
 namespace YouTubeVideoPlayer.Playlists
 {
+    /// <summary>Where the playlist library is kept (implemented by <see cref="PlaylistStore"/>).</summary>
+    public interface IPlaylistStore
+    {
+        /// <summary>Loads the library; throws if it exists but cannot be read now (locked, no access).</summary>
+        PlaylistLibrary Load();
+
+        void Save(PlaylistLibrary library);
+    }
+
     /// <summary>
     /// Loads and saves <c>playlists.json</c> next to the executable. If the file is missing it is
     /// created from the shipped <c>playlists.default.json</c>, so a rebuild never overwrites
     /// playlists that were added at runtime.
     /// </summary>
-    public sealed class PlaylistStore
+    public sealed class PlaylistStore : IPlaylistStore
     {
         private readonly string _path;
         private readonly string _defaultPath;

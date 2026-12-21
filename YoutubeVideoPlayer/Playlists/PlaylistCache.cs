@@ -5,12 +5,26 @@ using YouTubeVideoPlayer.Infrastructure;
 
 namespace YouTubeVideoPlayer.Playlists
 {
+    /// <summary>The video IDs of each playlist, kept between runs (implemented by <see cref="PlaylistCache"/>).</summary>
+    public interface IPlaylistCache
+    {
+        /// <summary>The cached data, or <c>null</c> if there is no usable cache.</summary>
+        PlaylistCacheData? TryRead(string playlistId);
+
+        bool Exists(string playlistId);
+
+        void Write(PlaylistCacheData data);
+
+        /// <summary>Deletes the cache of a playlist; a failure is only logged.</summary>
+        void Delete(string playlistId);
+    }
+
     /// <summary>
     /// Stores the video IDs of each playlist in its own file (<c>PlaylistCache/&lt;playlistId&gt;.json</c>),
     /// so playlists only have to be downloaded from YouTube once or when the user asks for an update.
     /// Methods are thread-safe as long as each playlist is written by one caller at a time.
     /// </summary>
-    public sealed class PlaylistCache
+    public sealed class PlaylistCache : IPlaylistCache
     {
         private readonly string _directory;
 

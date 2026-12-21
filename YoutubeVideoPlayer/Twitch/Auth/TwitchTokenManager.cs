@@ -13,7 +13,7 @@ namespace YouTubeVideoPlayer.Twitch.Auth
     /// Must be created and used on the UI thread; timer ticks are marshalled onto it.
     /// Refresh tokens are single use, so a new token is always saved before it is used.
     /// </remarks>
-    public sealed class TwitchTokenManager : ITokenLifetime, IDisposable
+    public sealed class TwitchTokenManager : ITwitchTokenSource, IDeviceCodeSignIn, IDisposable
     {
         private static readonly TimeSpan MinimumRefreshDelay = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);

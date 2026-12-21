@@ -10,9 +10,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class VoteSkipCommand : IChatCommand
     {
-        private readonly VoteSkipManager _voteSkip;
+        private readonly ISkipVote _voteSkip;
 
-        public VoteSkipCommand(VoteSkipManager voteSkip, TimeSpan cooldown)
+        public VoteSkipCommand(ISkipVote voteSkip, TimeSpan cooldown)
         {
             _voteSkip = voteSkip;
             Cooldown = cooldown;
@@ -33,9 +33,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!skip</c> (everyone): a ballot for skipping in a running <c>!voteskip</c> vote. Does nothing otherwise.</summary>
     public sealed class SkipBallotCommand : IChatCommand
     {
-        private readonly VoteSkipManager _voteSkip;
+        private readonly ISkipVote _voteSkip;
 
-        public SkipBallotCommand(VoteSkipManager voteSkip) => _voteSkip = voteSkip;
+        public SkipBallotCommand(ISkipVote voteSkip) => _voteSkip = voteSkip;
 
         public string Name => "skip";
 
@@ -58,9 +58,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!stay</c> (everyone): a ballot for staying in a running <c>!voteskip</c> vote. Does nothing otherwise.</summary>
     public sealed class StayBallotCommand : IChatCommand
     {
-        private readonly VoteSkipManager _voteSkip;
+        private readonly ISkipVote _voteSkip;
 
-        public StayBallotCommand(VoteSkipManager voteSkip) => _voteSkip = voteSkip;
+        public StayBallotCommand(ISkipVote voteSkip) => _voteSkip = voteSkip;
 
         public string Name => "stay";
 
@@ -88,10 +88,10 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     {
         internal const string NoVoteMessage = "No vote is running right now.";
 
-        private readonly SkipVoteManager _votes;
-        private readonly VoteSkipManager? _voteSkip;
+        private readonly INextVideoVote _votes;
+        private readonly ISkipVote? _voteSkip;
 
-        public VoteInfoCommand(SkipVoteManager votes, VoteSkipManager? voteSkip, TimeSpan cooldown)
+        public VoteInfoCommand(INextVideoVote votes, ISkipVote? voteSkip, TimeSpan cooldown)
         {
             _votes = votes;
             _voteSkip = voteSkip;

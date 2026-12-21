@@ -8,9 +8,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!forceskip</c> (moderators and broadcaster only): skips to the next video at once, without a vote.</summary>
     public sealed class ForceSkipCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaybackTransport _playback;
 
-        public ForceSkipCommand(IPlaybackControl playback, TimeSpan cooldown)
+        public ForceSkipCommand(IPlaybackTransport playback, TimeSpan cooldown)
         {
             _playback = playback;
             Cooldown = cooldown;

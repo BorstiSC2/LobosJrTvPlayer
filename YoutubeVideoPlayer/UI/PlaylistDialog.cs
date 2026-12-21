@@ -27,7 +27,7 @@ namespace YouTubeVideoPlayer.UI
         private static readonly Color BorderColor = Color.FromArgb(208, 208, 208);
         private static readonly Color AccentColor = Color.SeaGreen;
 
-        private readonly PlaylistManager _playlists;
+        private readonly IPlaylistManager _playlists;
         private readonly ListView _listView;
         private readonly Label _statusLabel;
         private readonly Button _playButton;
@@ -48,7 +48,7 @@ namespace YouTubeVideoPlayer.UI
         private bool _refreshing;
         private bool _busy;
 
-        public PlaylistDialog(PlaylistManager playlists)
+        public PlaylistDialog(IPlaylistManager playlists)
         {
             _playlists = playlists;
 

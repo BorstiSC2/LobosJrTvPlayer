@@ -1,4 +1,5 @@
 using System;
+using YoutubeExplode.Playlists;
 
 namespace YouTubeVideoPlayer.YouTube
 {
@@ -13,5 +14,12 @@ namespace YouTubeVideoPlayer.YouTube
 
         /// <summary>The link of a playlist, from its list ID.</summary>
         public static string Playlist(string playlistId) => $"https://www.youtube.com/playlist?list={playlistId}";
+
+        /// <summary>
+        /// The list ID of a playlist link (also a watch link with a <c>list</c> parameter, or the bare ID); <c>null</c> if
+        /// it is none. Offline: uses YoutubeExplode's parser.
+        /// </summary>
+        public static string? TryParsePlaylistId(string? url) =>
+            string.IsNullOrWhiteSpace(url) ? null : PlaylistId.TryParse(url.Trim())?.Value;
     }
 }

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows.Forms;
 using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.Playlists;
+using YouTubeVideoPlayer.YouTube;
 
 namespace YouTubeVideoPlayer.UI
 {
@@ -15,7 +16,7 @@ namespace YouTubeVideoPlayer.UI
     {
         private const int LookupDelayMs = 500;
 
-        private readonly PlaylistManager _playlists;
+        private readonly IPlaylistLibrary _playlists;
         private readonly TextBox _linkBox;
         private readonly TextBox _nameBox;
         private readonly Label _statusLabel;
@@ -25,7 +26,7 @@ namespace YouTubeVideoPlayer.UI
         private YouTubePlaylistDetails? _details;
         private string? _autoFilledName;
 
-        public AddPlaylistDialog(PlaylistManager playlists) : base("Add playlist")
+        public AddPlaylistDialog(IPlaylistLibrary playlists) : base("Add playlist")
         {
             _playlists = playlists;
 
@@ -93,14 +94,14 @@ namespace YouTubeVideoPlayer.UI
                 return;
             }
 
-            var playlistId = PlaylistManager.TryParsePlaylistId(link);
+            var playlistId = YouTubeLinks.TryParsePlaylistId(link);
             if (playlistId == null)
             {
                 SetStatus("This is not a valid YouTube playlist link.", isError: true);
                 return;
             }
 
-            if (_playlists.Contains(playlistId.Value.Value))
+            if (_playlists.Contains(playlistId))
             {
                 SetStatus("This playlist is already in the list.", isError: true);
                 return;

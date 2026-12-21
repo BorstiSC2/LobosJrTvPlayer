@@ -14,7 +14,7 @@ namespace YouTubeVideoPlayer.UI
     /// </summary>
     public sealed class TwitchLoginDialog : DialogForm
     {
-        private readonly TwitchTokenManager _tokens;
+        private readonly IDeviceCodeSignIn _tokens;
         private readonly string _expectedBotLogin;
         private readonly Label _instructionsLabel;
         private readonly TextBox _codeBox;
@@ -28,7 +28,7 @@ namespace YouTubeVideoPlayer.UI
         private DeviceCodeInfo? _device;
         private DateTime _expiresAtUtc;
 
-        public TwitchLoginDialog(TwitchTokenManager tokens, string expectedBotLogin) : base("Connect Twitch bot", padding: 14)
+        public TwitchLoginDialog(IDeviceCodeSignIn tokens, string expectedBotLogin) : base("Connect Twitch bot", padding: 14)
         {
             _tokens = tokens;
             _expectedBotLogin = expectedBotLogin.Trim().ToLowerInvariant();

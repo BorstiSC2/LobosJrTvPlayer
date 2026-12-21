@@ -19,13 +19,13 @@ namespace YouTubeVideoPlayer.UI
         /// <summary>The time from one appearance to the next while a video plays.</summary>
         internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
 
-        private readonly IPlaybackControl _playback;
+        private readonly INowPlayingInfo _playback;
         private readonly ContextTimer _hideTimer;
         private readonly ContextTimer _intervalTimer;
         private bool _isShown;
         private bool _disposed;
 
-        public NowPlayingSchedule(IPlaybackControl playback, TimeProvider? timeProvider = null)
+        public NowPlayingSchedule(INowPlayingInfo playback, TimeProvider? timeProvider = null)
         {
             var context = SynchronizationContext.Current
                 ?? throw new InvalidOperationException("NowPlayingSchedule must be created on the UI thread.");

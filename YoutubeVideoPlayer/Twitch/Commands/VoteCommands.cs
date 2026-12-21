@@ -7,11 +7,11 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!forcevoteskip</c> (privileged): lets the chat vote which video plays next, without a <c>!voteskip</c> first.</summary>
     public sealed class ForceVoteSkipCommand : IChatCommand
     {
-        private readonly SkipVoteManager _votes;
-        private readonly VoteSkipManager? _voteSkip;
+        private readonly INextVideoVote _votes;
+        private readonly ISkipVote? _voteSkip;
 
         /// <param name="voteSkip">The <c>!voteskip</c> vote; while it runs, no other vote starts.</param>
-        public ForceVoteSkipCommand(SkipVoteManager votes, VoteSkipManager? voteSkip = null)
+        public ForceVoteSkipCommand(INextVideoVote votes, ISkipVote? voteSkip = null)
         {
             _votes = votes;
             _voteSkip = voteSkip;
@@ -38,10 +38,10 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!cancelvote</c> (privileged): stops the running vote (a <c>!voteskip</c> vote too) without changing the video.</summary>
     public sealed class CancelVoteCommand : IChatCommand
     {
-        private readonly SkipVoteManager _votes;
-        private readonly VoteSkipManager? _voteSkip;
+        private readonly INextVideoVote _votes;
+        private readonly ISkipVote? _voteSkip;
 
-        public CancelVoteCommand(SkipVoteManager votes, VoteSkipManager? voteSkip = null)
+        public CancelVoteCommand(INextVideoVote votes, ISkipVote? voteSkip = null)
         {
             _votes = votes;
             _voteSkip = voteSkip;
@@ -63,9 +63,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!vote n</c> (everyone): votes for option n of the running vote. No reply, to keep the chat clean.</summary>
     public sealed class VoteCommand : IChatCommand
     {
-        private readonly SkipVoteManager _votes;
+        private readonly INextVideoVote _votes;
 
-        public VoteCommand(SkipVoteManager votes) => _votes = votes;
+        public VoteCommand(INextVideoVote votes) => _votes = votes;
 
         public string Name => "vote";
 

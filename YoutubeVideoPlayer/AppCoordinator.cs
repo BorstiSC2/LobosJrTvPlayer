@@ -11,20 +11,33 @@ namespace YouTubeVideoPlayer
     /// Connects the managers: runs the startup sequence and starts or switches playback
     /// whenever the set of playable videos changes.
     /// </summary>
-    public sealed class AppCoordinator : IDisposable
+    /// <summary>The start of the app as the window sees it (implemented by <see cref="AppCoordinator"/>).</summary>
+    public interface IAppStartup
     {
-        private readonly PlaybackManager _playback;
-        private readonly PlaylistManager _playlists;
-        private readonly TwitchChatService? _twitch;
+        /// <summary>There is nothing to play and no playlist is loading anymore.</summary>
+        event EventHandler? NoVideosAvailable;
+
+        /// <summary>Starts the bot and loads the playlists; playback starts once there are videos.</summary>
+        Task StartAsync();
+    }
+
+    public sealed class AppCoordinator : IAppStartup, IDisposable
+    {
+        private readonly IPlaybackLifecycle _playback;
+        private readonly IPlaylistPool _playlists;
+        private readonly IPlaybackProgress _progress;
+        private readonly ITwitchConnection? _twitch;
         private bool _initialized;
         private bool _playbackStarted;
         private bool _standbyDone;
         private bool _noVideosReported;
 
-        public AppCoordinator(PlaybackManager playback, PlaylistManager playlists, TwitchChatService? twitch)
+        /// <param name="progress">Told which videos start and finish, so an ordered playlist continues where it was.</param>
+        public AppCoordinator(IPlaybackLifecycle playback, IPlaylistPool playlists, IPlaybackProgress progress, ITwitchConnection? twitch)
         {
             _playback = playback;
             _playlists = playlists;
+            _progress = progress;
             _twitch = twitch;
 
             _playlists.PoolChanged += OnPoolChanged;
@@ -36,9 +49,9 @@ namespace YouTubeVideoPlayer
             _playback.VideoFinished += OnVideoFinished;
         }
 
-        private void OnVideoStarted(object? sender, NowPlaying video) => _playlists.RecordVideoStarted(video.VideoId);
+        private void OnVideoStarted(object? sender, NowPlaying video) => _progress.RecordVideoStarted(video.VideoId);
 
-        private void OnVideoFinished(object? sender, NowPlaying video) => _playlists.RecordVideoFinished(video.VideoId);
+        private void OnVideoFinished(object? sender, NowPlaying video) => _progress.RecordVideoFinished(video.VideoId);
 
         /// <summary>There is nothing to play and no playlist is loading anymore.</summary>
         public event EventHandler? NoVideosAvailable;

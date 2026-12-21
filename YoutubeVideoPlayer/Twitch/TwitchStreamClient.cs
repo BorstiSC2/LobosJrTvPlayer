@@ -91,7 +91,7 @@ namespace YouTubeVideoPlayer.Twitch
         /// and kept (asked again while it could not be found out).
         /// </summary>
         public static Func<CancellationToken, Task<TwitchApiCredentials?>> CredentialsFor(
-            TwitchSettings settings, TwitchTokenManager? tokens, ITwitchAuthClient? validator = null)
+            TwitchSettings settings, ITwitchTokenSource? tokens, ITwitchAuthClient? validator = null)
         {
             if (tokens != null)
             {

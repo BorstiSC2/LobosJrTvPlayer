@@ -25,7 +25,7 @@ namespace YouTubeVideoPlayer.Playback
     /// Must be created on the UI thread. All player events and timer ticks are marshalled onto the
     /// captured <see cref="SynchronizationContext"/>, so every member and event runs on that thread.
     /// </remarks>
-    public sealed class PlaybackManager : IPlaybackControl, IDisposable
+    public sealed class PlaybackManager : IPlayback, IDisposable
     {
         /// <summary>Max buffering before skipping to the next video.</summary>
         public static readonly TimeSpan BufferingTimeout = TimeSpan.FromSeconds(30);

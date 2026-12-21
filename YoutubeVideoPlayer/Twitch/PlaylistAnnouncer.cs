@@ -23,11 +23,11 @@ namespace YouTubeVideoPlayer.Twitch
         internal const string AllPlaylistsName = "All playlists";
 
         private readonly IChatChannel _chat;
-        private readonly PlaylistManager _playlists;
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaylistPool _playlists;
+        private readonly INowPlayingInfo _playback;
         private string? _pendingTitle;
 
-        public PlaylistAnnouncer(IChatChannel chat, PlaylistManager playlists, IPlaybackControl playback)
+        public PlaylistAnnouncer(IChatChannel chat, IPlaylistPool playlists, INowPlayingInfo playback)
         {
             _chat = chat;
             _playlists = playlists;

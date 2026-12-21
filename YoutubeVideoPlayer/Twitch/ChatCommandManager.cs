@@ -69,7 +69,11 @@ namespace YouTubeVideoPlayer.Twitch
             _time = timeProvider ?? TimeProvider.System;
             _privilegedUsers = new HashSet<string>(privilegedUsers, StringComparer.OrdinalIgnoreCase);
             foreach (var command in commands)
-                _commands[command.Name] = command;
+            {
+                // A second command with the same name would silently replace the first one.
+                if (!_commands.TryAdd(command.Name, command))
+                    throw new ArgumentException($"Two chat commands are named '!{command.Name}'.", nameof(commands));
+            }
 
             _chat.CommandReceived += OnCommandReceived;
         }

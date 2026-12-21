@@ -26,10 +26,10 @@ namespace YouTubeVideoPlayer.Twitch
     /// bot reconnects briefly). Without it, the manual token from the settings is used.
     /// </para>
     /// </remarks>
-    public sealed class TwitchChatService : IChatChannel, IAsyncDisposable
+    public sealed class TwitchChatService : IChatChannel, ITwitchConnection, IAsyncDisposable
     {
         private readonly TwitchSettings _settings;
-        private readonly TwitchTokenManager? _tokens;
+        private readonly ITwitchTokenSource? _tokens;
         private readonly SynchronizationContext _context;
         private readonly ITwitchClient _client;
         private readonly SemaphoreSlim _connectGate = new(1, 1);
@@ -68,7 +68,7 @@ namespace YouTubeVideoPlayer.Twitch
         /// <param name="tokens">The app sign-in; <c>null</c> to use the manual token from the settings.</param>
         /// <param name="client">The TwitchLib client; a new <see cref="TwitchClient"/> by default.</param>
         /// <param name="timeProvider">The clock for the retry after a failed connect and for the goodbye; <see cref="TimeProvider.System"/> by default.</param>
-        public TwitchChatService(TwitchSettings settings, TwitchTokenManager? tokens, ITwitchClient? client = null, TimeProvider? timeProvider = null)
+        public TwitchChatService(TwitchSettings settings, ITwitchTokenSource? tokens, ITwitchClient? client = null, TimeProvider? timeProvider = null)
         {
             _settings = settings;
             _tokens = tokens;

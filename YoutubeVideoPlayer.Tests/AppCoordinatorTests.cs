@@ -28,7 +28,7 @@ public class AppCoordinatorTests
             Twitch = twitchClient == null
                 ? null
                 : new TwitchChatService(new TwitchSettings { VodChannel = "lobosjr", SignIn = { BotLogin = "lobosbot", OAuthToken = "oauth:x" } }, null, twitchClient);
-            Coordinator = new AppCoordinator(Playback, Playlists, Twitch);
+            Coordinator = new AppCoordinator(Playback, Playlists, Playlists, Twitch);
             Coordinator.NoVideosAvailable += (_, _) => NoVideosReports++;
         }
 

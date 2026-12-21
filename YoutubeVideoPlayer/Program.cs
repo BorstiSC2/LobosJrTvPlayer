@@ -179,7 +179,7 @@ namespace YouTubeVideoPlayer
                     twitchSettings.PrivilegedUsers);
             }
 
-            using var coordinator = new AppCoordinator(playback, playlists, twitch);
+            using var coordinator = new AppCoordinator(playback, playlists, playlists, twitch);
             using var swapScheduler = new PlaylistSwapScheduler(
                 playlists,
                 playback,

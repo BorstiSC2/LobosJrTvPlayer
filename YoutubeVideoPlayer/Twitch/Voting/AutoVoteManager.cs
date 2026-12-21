@@ -6,16 +6,6 @@ using YouTubeVideoPlayer.Playback;
 
 namespace YouTubeVideoPlayer.Twitch.Voting
 {
-    /// <summary>The Autovote switch, as the chat commands <c>!autovotestatus</c> and <c>!toggleautovote</c> use it.</summary>
-    public interface IAutoVoteControl
-    {
-        /// <summary>Whether a vote for the next video starts by itself before a video ends.</summary>
-        bool Enabled { get; set; }
-
-        /// <summary>How long before the end of a video the vote starts.</summary>
-        TimeSpan LeadTime { get; }
-    }
-
     /// <summary>
     /// The "Autovote" option: while enabled, starts a chat vote <see cref="LeadTime"/> before the current
     /// video ends. The vote is about the video that plays <i>after</i> the current one; its winner is
@@ -49,8 +39,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         public static readonly TimeSpan ShortVideoVoteDuration = TimeSpan.FromMinutes(2);
 
         private readonly IChatChannel _chat;
-        private readonly IPlaybackControl _playback;
-        private readonly SkipVoteManager _votes;
+        private readonly INowPlayingInfo _playback;
+        private readonly INextVideoVote _votes;
         private readonly ContextTimer _timer;
         private readonly TimeProvider _time;
         private readonly Func<bool> _isOtherVoteRunning;
@@ -65,8 +55,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// </param>
         public AutoVoteManager(
             IChatChannel chat,
-            IPlaybackControl playback,
-            SkipVoteManager votes,
+            INowPlayingInfo playback,
+            INextVideoVote votes,
             TimeProvider? timeProvider = null,
             TimeSpan? leadTime = null,
             Func<bool>? isOtherVoteRunning = null,

@@ -22,14 +22,14 @@ namespace YouTubeVideoPlayer.UI
     {
         private const int VolumeStep = 5;
 
-        private readonly PlaybackManager _playback;
-        private readonly PlaylistManager _playlists;
-        private readonly AppCoordinator _coordinator;
+        private readonly IPlayback _playback;
+        private readonly IPlaylistManager _playlists;
+        private readonly IAppStartup _coordinator;
         private readonly MediaPlayer? _videoOutput;
-        private readonly TwitchChatService? _twitch;
-        private readonly TwitchTokenManager? _twitchTokens;
+        private readonly ITwitchConnection? _twitch;
+        private readonly IDeviceCodeSignIn? _twitchTokens;
         private readonly string _twitchBotName;
-        private readonly AutoVoteManager? _autoVote;
+        private readonly IAutoVoteControl? _autoVote;
         private readonly IReadOnlyList<IVoteDisplay> _voteDisplays;
         private readonly NowPlayingSchedule _nowPlaying;
         private readonly bool _ownsNowPlaying;
@@ -89,14 +89,14 @@ namespace YouTubeVideoPlayer.UI
         /// sign-in. Adds the "YouTube sign-in" button.
         /// </param>
         public VideoPlayerForm(
-            PlaybackManager playback,
-            PlaylistManager playlists,
-            AppCoordinator coordinator,
+            IPlayback playback,
+            IPlaylistManager playlists,
+            IAppStartup coordinator,
             MediaPlayer? videoOutput,
-            TwitchChatService? twitch,
-            TwitchTokenManager? twitchTokens = null,
+            ITwitchConnection? twitch,
+            IDeviceCodeSignIn? twitchTokens = null,
             string twitchBotName = "",
-            AutoVoteManager? autoVote = null,
+            IAutoVoteControl? autoVote = null,
             IReadOnlyList<IVoteDisplay>? voteDisplays = null,
             NowPlayingSchedule? nowPlaying = null,
             AvatarSet? avatars = null,

@@ -52,7 +52,7 @@ public class PlaylistSwapEndToEndTests
             chat, playback, manager, playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, time, new Random(1));
         using var autoVote = new AutoVoteManager(chat, playback, votes, time);
         using var announcer = new PlaylistAnnouncer(chat, manager, playback);
-        using var coordinator = new AppCoordinator(playback, manager, null);
+        using var coordinator = new AppCoordinator(playback, manager, manager, null);
         using var scheduler = new PlaylistSwapScheduler(manager, playback, () => votes.IsRunning, time, autoVote.LeadTime);
 
         async Task StepAsync(TimeSpan by)
