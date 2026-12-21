@@ -117,7 +117,7 @@ public class ForceSkipCommandTests
     [Fact]
     public void Metadata()
     {
-        var command = new ForceSkipCommand(Substitute.For<IPlaybackControl>(), TimeSpan.FromSeconds(3));
+        var command = new ForceSkipCommand(TestLog.Null, Substitute.For<IPlaybackControl>(), TimeSpan.FromSeconds(3));
 
         Assert.Equal("forceskip", command.Name);
         Assert.True(command.RequiresModerator);
@@ -129,7 +129,7 @@ public class ForceSkipCommandTests
     {
         var playback = Substitute.For<IPlaybackControl>();
         playback.Current.Returns(new NowPlaying("v1", "Boring video", null));
-        var command = new ForceSkipCommand(playback, TimeSpan.Zero);
+        var command = new ForceSkipCommand(TestLog.Null, playback, TimeSpan.Zero);
 
         var reply = await command.ExecuteAsync(Chat.Command("!forceskip", user: "mod"));
 
@@ -141,7 +141,7 @@ public class ForceSkipCommandTests
     public async Task WithoutCurrentVideo_UsesAGenericReply()
     {
         var playback = Substitute.For<IPlaybackControl>();
-        var command = new ForceSkipCommand(playback, TimeSpan.Zero);
+        var command = new ForceSkipCommand(TestLog.Null, playback, TimeSpan.Zero);
 
         var reply = await command.ExecuteAsync(Chat.Command("!forceskip", user: "mod"));
 
@@ -153,7 +153,7 @@ public class ForceSkipCommandTests
     {
         var playback = Substitute.For<IPlaybackControl>();
         playback.SkipAsync().ThrowsAsync(new InvalidOperationException("no videos"));
-        var command = new ForceSkipCommand(playback, TimeSpan.Zero);
+        var command = new ForceSkipCommand(TestLog.Null, playback, TimeSpan.Zero);
 
         var reply = await command.ExecuteAsync(Chat.Command("!forceskip"));
         await Async.SettleAsync();

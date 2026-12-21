@@ -17,10 +17,10 @@ public class TwitchTokenManagerTests
 
         public Setup()
         {
-            Store = new TwitchTokenStore(_dir.Path);
+            Store = new TwitchTokenStore(TestLog.Null, _dir.Path);
             Auth.ValidateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(new TokenValidation("lobosbot", "4711", TimeSpan.FromHours(3), new[] { "chat:read" }));
-            Manager = new TwitchTokenManager(Auth, Store, timeProvider: Time);
+            Manager = new TwitchTokenManager(TestLog.Null, Auth, Store, timeProvider: Time);
             Manager.TokenChanged += (_, t) => Changes.Add((t, Store.Load()));
             Manager.SignInRequired += (_, _) => SignInRequests++;
         }
@@ -98,7 +98,7 @@ public class TwitchTokenManagerTests
         {
             using var dir = new TempDirectory();
             Assert.Throws<InvalidOperationException>(() =>
-                new TwitchTokenManager(Substitute.For<ITwitchAuthClient>(), new TwitchTokenStore(dir.Path)));
+                new TwitchTokenManager(TestLog.Null, Substitute.For<ITwitchAuthClient>(), new TwitchTokenStore(TestLog.Null, dir.Path)));
         }
         finally
         {

@@ -16,8 +16,12 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     /// A vote started with <see cref="StartAfterCurrentAsync"/> is about the video that follows the
     /// current one: its winner is queued and plays when the current video has ended.
     /// </summary>
-    /// <remarks>All members must be called on the UI thread (chat commands are delivered there).</remarks>
-    public sealed class SkipVoteManager : IVoteDisplay, IDisposable
+    /// <remarks>
+    /// All members must be called on the UI thread (chat commands are delivered there). The options come from
+    /// <see cref="VoteOptionFinder"/>, the countdown from <see cref="VoteCountdown"/>, the ballots are kept in a
+    /// <see cref="BallotBox{TChoice}"/>.
+    /// </remarks>
+    public sealed class SkipVoteManager : INextVideoVote, IDisposable
     {
         /// <summary>How many videos a vote offers.</summary>
         public const int OptionCount = 3;
@@ -26,7 +30,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         public static readonly TimeSpan MessageDelay = TimeSpan.FromSeconds(2);
 
         /// <summary>The shortest vote that is worth running (same lower bound as the setting).</summary>
-        public static readonly TimeSpan MinimumDuration = TimeSpan.FromSeconds(15);
+        public static readonly TimeSpan MinimumDuration = TimeSpan.FromSeconds(TwitchSettings.MinVoteSeconds);
 
         /// <summary>How long posting the rules and all options takes; the countdown starts after that.</summary>
         public static TimeSpan AnnouncementDuration => MessageDelay * OptionCount;
@@ -40,15 +44,13 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// </summary>
         public const int MaxRevotes = 2;
 
-        private const int MaxTitleLength = 70;
-        private static readonly TimeSpan TitleLookupTimeout = TimeSpan.FromSeconds(10);
+        private const string SendFailedLog = "Sending a vote message to the chat failed.";
 
+        private readonly ILog _log;
         private readonly IChatChannel _chat;
-        private readonly IPlaybackControl _playback;
-        private readonly IVideoSource _videos;
-        private readonly IYouTubeService _youtube;
+        private readonly IVideoRequests _playback;
+        private readonly VoteOptionFinder _options;
         private readonly TimeSpan _duration;
-        private readonly int _optionCount;
         private readonly TimeProvider _time;
         private readonly Random _random;
         private VoteSession? _session;
@@ -57,8 +59,9 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         /// <param name="random">Source for random tie-breaks; a new <see cref="Random"/> by default.</param>
         public SkipVoteManager(
+            ILog log,
             IChatChannel chat,
-            IPlaybackControl playback,
+            IVideoRequests playback,
             IVideoSource videos,
             IYouTubeService youtube,
             TimeSpan duration,
@@ -66,12 +69,11 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             TimeProvider? timeProvider = null,
             Random? random = null)
         {
+            _log = log;
             _chat = chat;
             _playback = playback;
-            _videos = videos;
-            _youtube = youtube;
+            _options = new VoteOptionFinder(log, videos, youtube, optionCount);
             _duration = duration;
-            _optionCount = optionCount;
             _time = timeProvider ?? TimeProvider.System;
             _random = random ?? new Random();
             _playback.RequestedVideoFailed += OnRequestedVideoFailed;
@@ -104,29 +106,14 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 if (session.Options.Count == 0)
                     return new VoteDisplay(kind, Array.Empty<VoteDisplayOption>(), null);
 
-                var counts = new int[session.Options.Count];
-                foreach (var choice in session.Votes.Values)
-                    counts[choice]++;
-
+                var counts = session.Counts();
                 var options = session.Options
-                    .Select((o, i) => new VoteDisplayOption($"{i + 1}", Shorten(o.Title), $"!vote {i + 1}", counts[i]))
+                    .Select((o, i) => new VoteDisplayOption($"{i + 1}", VoteFormat.Shorten(o.Title), $"!vote {i + 1}", counts[i]))
                     .ToList();
-                TimeSpan? left = session.EndsAt is { } endsAt ? Max(TimeSpan.Zero, endsAt - _time.GetUtcNow()) : null;
-                return new VoteDisplay(kind, options, left, Ending: IsEnding(session.Warned, session.Duration, left));
+                TimeSpan? left = session.EndsAt is { } endsAt ? VoteCountdown.TimeLeft(endsAt, _time) : null;
+                return new VoteDisplay(kind, options, left, Ending: VoteCountdown.IsEnding(session.Warned, session.Duration, left));
             }
         }
-
-        private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
-
-        /// <summary>Votes of at least this length get a warning halfway through ("1 minute left! ...").</summary>
-        internal static readonly TimeSpan WarningFrom = TimeSpan.FromSeconds(60);
-
-        /// <summary>
-        /// Whether a vote is in its last part (<see cref="VoteDisplay.Ending"/>): once its warning has been posted, or, for a
-        /// vote too short for one, from halfway on.
-        /// </summary>
-        internal static bool IsEnding(bool warned, TimeSpan duration, TimeSpan? left) =>
-            warned || (duration < WarningFrom && left is { } remaining && remaining <= duration / 2);
 
         private void OnDisplayChanged() => DisplayChanged?.Invoke(this, EventArgs.Empty);
 
@@ -140,10 +127,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// Starts a vote whose winner plays right away. Returns a reply for the chat if the vote could
         /// not be started.
         /// </summary>
-        public Task<string?> StartAsync(ChatCommandContext context) => StartAsync(context.Username);
-
-        /// <inheritdoc cref="StartAsync(ChatCommandContext)"/>
-        /// <param name="startedBy">Who started the vote, for the log (e.g. <c>!voteskip</c>).</param>
+        /// <param name="startedBy">Who started the vote, for the log (a login name, or e.g. <c>!voteskip</c>).</param>
         /// <param name="duration">Length of the countdown; <see cref="Duration"/> by default.</param>
         public Task<string?> StartAsync(string startedBy, TimeSpan? duration = null) =>
             StartCoreAsync(startedBy, afterCurrent: false, duration ?? _duration);
@@ -160,18 +144,11 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             if (session.Options.Count == 0)
                 return "A vote for the next video is being prepared.";
 
-            var options = string.Join(", ", session.Options.Select((o, i) => $"{i + 1}) {Shorten(o.Title)}"));
+            var options = string.Join(", ", session.Options.Select((o, i) => $"{i + 1}) {VoteFormat.Shorten(o.Title)}"));
             var left = session.EndsAt is { } endsAt
-                ? $"{FormatTimeLeft(endsAt - _time.GetUtcNow())} left."
-                : $"Voting ends {FormatDuration(session.Duration)} after the last option.";
+                ? $"{VoteFormat.TimeLeft(endsAt - _time.GetUtcNow())} left."
+                : $"Voting ends {VoteFormat.Duration(session.Duration)} after the last option.";
             return $"{Headline(session)} {options} – vote with !vote 1-{session.Options.Count}. {left}";
-        }
-
-        /// <summary>"1:05" (minutes and seconds, rounded up); never negative.</summary>
-        internal static string FormatTimeLeft(TimeSpan left)
-        {
-            var seconds = (int)Math.Ceiling(Math.Max(0, left.TotalSeconds));
-            return $"{seconds / 60}:{seconds % 60:00}";
         }
 
         /// <summary>
@@ -207,7 +184,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             var session = new VoteSession(duration, afterCurrent, _playback.Current) { FailedWinner = revote };
             _session = session;
             OnDisplayChanged(); // "being prepared"
-            Logger.Log($"Skip vote started by {startedBy}{(afterCurrent ? " (for the video after the current one)" : string.Empty)}.");
+            _log.Log($"Skip vote started by {startedBy}{(afterCurrent ? " (for the video after the current one)" : string.Empty)}.");
 
             // At once, not after the option lookup: a short video may end while the options are being looked up.
             if (afterCurrent && holdNextVideo)
@@ -216,7 +193,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             List<VoteOption> options;
             try
             {
-                options = await PickOptionsAsync(revote?.VideoId, session.Cancellation.Token);
+                options = await _options.FindAsync(_playback.Current?.VideoId, revote?.VideoId, session.Cancellation.Token);
             }
             catch (OperationCanceledException)
             {
@@ -224,7 +201,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             }
             catch (Exception ex)
             {
-                Logger.Log("Preparing the skip vote failed.", ex);
+                _log.Log("Preparing the skip vote failed.", ex);
                 EndSession(session);
                 return "The vote could not be started.";
             }
@@ -257,60 +234,35 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             OnDisplayChanged();
 
-            RunVoteAsync(session).FireAndForget("The skip vote failed.");
+            VoteCountdown.GuardAsync(() => RunVoteAsync(session), () => EndSession(session))
+                .FireAndForget(_log, "The skip vote failed.");
             return null;
         }
 
         /// <summary>Cancels the running vote. Returns the chat reply.</summary>
-        public string Cancel(ChatCommandContext context)
+        public string Cancel(ChatUser cancelledBy)
         {
             var session = _session;
             if (session == null)
                 return "There is no vote running.";
 
             EndSession(session);
-            Logger.Log($"Skip vote cancelled by {context.Username}.");
-            return $"The vote was cancelled by {context.DisplayName}.";
+            _log.Log($"Skip vote cancelled by {cancelledBy.Login}.");
+            return $"The vote was cancelled by {cancelledBy.DisplayName}.";
         }
 
-        /// <summary>Registers a vote (<c>!vote n</c>). Each user has one vote; voting again replaces it.</summary>
-        public void Vote(ChatCommandContext context)
+        /// <summary>Registers a vote (<c>!vote n</c>). Each viewer has one vote; voting again replaces it.</summary>
+        public void Vote(ChatUser voter, int option)
         {
             var session = _session;
-            if (session == null || session.Options.Count == 0 || context.Arguments.Count == 0)
+            if (session == null || option < 1 || option > session.Options.Count)
                 return;
 
-            var argument = context.Arguments[0].Trim('#', ')', '.', ' ');
-            if (!int.TryParse(argument, out var number) || number < 1 || number > session.Options.Count)
-                return;
-
-            var voterKey = string.IsNullOrEmpty(context.UserId) ? context.Username : context.UserId;
-            if (session.Votes.TryGetValue(voterKey, out var earlier) && earlier == number - 1)
-                return;
-
-            session.Votes[voterKey] = number - 1;
-            OnDisplayChanged();
+            if (session.Ballots.Cast(voter.Key, option - 1))
+                OnDisplayChanged();
         }
 
         private async Task RunVoteAsync(VoteSession session)
-        {
-            try
-            {
-                await RunVoteCoreAsync(session);
-            }
-            catch (OperationCanceledException)
-            {
-                // The vote was cancelled.
-            }
-            catch
-            {
-                // Never leave a dead session behind: it would block every later vote.
-                EndSession(session);
-                throw;
-            }
-        }
-
-        private async Task RunVoteCoreAsync(VoteSession session)
         {
             var token = session.Cancellation.Token;
             var range = $"!vote 1-{session.Options.Count}";
@@ -318,14 +270,14 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             // Voting is already open while the options are being posted (Vote only needs session.Options),
             // but the countdown below only starts once the last option is in the chat.
             var waits = session.Hold != null ? " The next video starts when voting has ended." : string.Empty;
-            await TrySendAsync(
+            await SendAsync(
                 $"{Headline(session)} Pick one of the {session.Options.Count} options below by typing its command – " +
-                $"you can change your vote at any time. Voting ends {FormatDuration(session.Duration)} after the last option.{waits}");
+                $"you can change your vote at any time. Voting ends {VoteFormat.Duration(session.Duration)} after the last option.{waits}");
 
             for (var i = 0; i < session.Options.Count; i++)
             {
                 await Task.Delay(MessageDelay, _time, token);
-                await TrySendAsync($"{i + 1}) {Shorten(session.Options[i].Title)} – vote with !vote {i + 1}");
+                await SendAsync($"{i + 1}) {VoteFormat.Shorten(session.Options[i].Title)} – vote with !vote {i + 1}");
             }
 
             // Now the end is exact (sending may have taken longer than planned).
@@ -336,16 +288,12 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             OnDisplayChanged();
 
             // Remind the chat halfway through longer votes; the ticker shows the vote is ending from the same moment.
-            var reminderAt = session.Duration >= WarningFrom ? session.Duration / 2 : TimeSpan.Zero;
-            if (reminderAt > TimeSpan.Zero)
+            await VoteCountdown.RunAsync(session.Duration, _time, async left =>
             {
-                await Task.Delay(reminderAt, _time, token);
                 session.Warned = true;
                 OnDisplayChanged();
-                await TrySendAsync($"{FormatDuration(session.Duration - reminderAt)} left! {FormatStandings(session)} – vote with {range}.");
-            }
-
-            await Task.Delay(session.Duration - reminderAt, _time, token);
+                await SendAsync($"{VoteFormat.Duration(left)} left! {FormatStandings(session)} – vote with {range}.");
+            }, token);
 
             if (session.Cancellation.IsCancellationRequested)
                 return;
@@ -357,11 +305,11 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             {
                 EndSession(session);
                 var (winner, message) = DetermineWinner(session);
-                Logger.Log($"Skip vote finished: {message}");
+                _log.Log($"Skip vote finished: {message}");
 
                 // Before the hand-over: playback reports a failure of the winner while it is still being handed over.
                 _winner = new HandedOverWinner(winner.VideoId, winner.Title, (session.FailedWinner?.Revotes ?? -1) + 1);
-                await TrySendAsync(message);
+                await SendAsync(message);
 
                 if (session.AfterCurrent)
                     _playback.QueueNextVideo(winner.VideoId);
@@ -378,7 +326,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         private static string Headline(VoteSession session)
         {
             if (session.FailedWinner is { } failed)
-                return $"\"{Shorten(failed.Title)}\" could not be played – vote again for the next video!";
+                return $"\"{VoteFormat.Shorten(failed.Title)}\" could not be played – vote again for the next video!";
 
             if (!session.AfterCurrent)
                 return "Vote for the next video!";
@@ -386,38 +334,25 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             var title = session.CurrentAtStart?.Title;
             return string.IsNullOrWhiteSpace(title)
                 ? "Vote for the video that plays AFTER the current one!"
-                : $"Vote for the video that plays AFTER the current one (\"{Shorten(title)}\")!";
+                : $"Vote for the video that plays AFTER the current one (\"{VoteFormat.Shorten(title)}\")!";
         }
 
         private static string PlaysText(VoteSession session) =>
             session.AfterCurrent ? "It plays after the current video." : "Playing it now.";
 
-        /// <summary>Sends a chat message; a failing chat must not stop the vote or the playback of the winner.</summary>
-        private async Task TrySendAsync(string message)
-        {
-            try
-            {
-                await _chat.SendMessageAsync(message);
-            }
-            catch (Exception ex)
-            {
-                Logger.Log("Sending a vote message to the chat failed.", ex);
-            }
-        }
+        /// <summary>A failing chat must not stop the vote or the playback of the winner.</summary>
+        private Task SendAsync(string message) => _chat.TrySendAsync(_log, message, SendFailedLog);
 
         private (VoteOption Winner, string Message) DetermineWinner(VoteSession session)
         {
-            var totalVotes = session.Votes.Count;
+            var totalVotes = session.Ballots.Count;
             if (totalVotes == 0)
             {
                 var random = session.Options[_random.Next(session.Options.Count)];
-                return (random, $"Nobody voted – randomly picked: \"{Shorten(random.Title)}\"! {PlaysText(session)}");
+                return (random, $"Nobody voted – randomly picked: \"{VoteFormat.Shorten(random.Title)}\"! {PlaysText(session)}");
             }
 
-            var counts = new int[session.Options.Count];
-            foreach (var choice in session.Votes.Values)
-                counts[choice]++;
-
+            var counts = session.Counts();
             var best = counts.Max();
             var leaders = Enumerable.Range(0, counts.Length).Where(i => counts[i] == best).ToList();
             var winnerIndex = leaders[_random.Next(leaders.Count)];
@@ -426,65 +361,18 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             if (leaders.Count > 1)
             {
                 var tied = string.Join(", ", leaders.Select(i => $"{i + 1})"));
-                return (winner, $"Tie between {tied} with {Votes(best)} each – randomly picked: \"{Shorten(winner.Title)}\"! {PlaysText(session)}");
+                return (winner, $"Tie between {tied} with {Votes(best)} each – randomly picked: \"{VoteFormat.Shorten(winner.Title)}\"! {PlaysText(session)}");
             }
 
-            return (winner, $"Voting ended: \"{Shorten(winner.Title)}\" wins with {best} of {Votes(totalVotes)}! {PlaysText(session)}");
-        }
-
-        /// <param name="exclude">A video that must not be offered (the winner that could not be played), or <c>null</c>.</param>
-        private async Task<List<VoteOption>> PickOptionsAsync(string? exclude, CancellationToken cancellationToken)
-        {
-            // The videos that could follow the current one, never the current one itself: random ones if the
-            // playlist is shuffled, otherwise the next episodes in order. Ask for spares in case some of them
-            // are unavailable; they come in the same order, so the options stay the next ones in line.
-            var candidates = _videos.GetNextVideoIds(_optionCount * 3, _playback.Current?.VideoId)
-                .Where(id => id != exclude)
-                .ToList();
-            var options = new List<VoteOption>();
-
-            // A batch only asks for the options that are still missing, so the next one starts right after the
-            // candidates this one used (not a fixed number further, which would skip spares).
-            var next = 0;
-            while (next < candidates.Count && options.Count < _optionCount)
-            {
-                var batch = candidates.Skip(next).Take(_optionCount - options.Count).ToList();
-                next += batch.Count;
-                var titles = await Task.WhenAll(batch.Select(id => Task.Run(() => TryGetTitleAsync(id, cancellationToken))));
-                cancellationToken.ThrowIfCancellationRequested();
-
-                for (var i = 0; i < batch.Count; i++)
-                {
-                    if (titles[i] != null)
-                        options.Add(new VoteOption(batch[i], titles[i]!));
-                }
-            }
-
-            return options;
-        }
-
-        private async Task<string?> TryGetTitleAsync(string videoId, CancellationToken cancellationToken)
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TitleLookupTimeout);
-            try
-            {
-                var video = await _youtube.GetVideoAsync(videoId, timeout.Token);
-                return string.IsNullOrWhiteSpace(video.Title) ? null : video.Title;
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                Logger.Log($"Skipping video '{videoId}' for the vote: {ex.Message}");
-                return null;
-            }
+            return (winner, $"Voting ended: \"{VoteFormat.Shorten(winner.Title)}\" wins with {best} of {Votes(totalVotes)}! {PlaysText(session)}");
         }
 
         private static string FormatStandings(VoteSession session)
         {
-            if (session.Votes.Count == 0)
+            if (session.Ballots.Count == 0)
                 return "No votes yet";
 
-            var standings = session.Votes.Values
+            var standings = session.Ballots.Choices
                 .GroupBy(choice => choice)
                 .OrderByDescending(g => g.Count())
                 .ThenBy(g => g.Key)
@@ -492,19 +380,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             return "Current standings: " + string.Join(", ", standings);
         }
 
-        private static string Votes(int count) => count == 1 ? "1 vote" : $"{count} votes";
-
-        /// <summary>"30 seconds", "1 minute", "90 seconds", "5 minutes": whole minutes as minutes, anything else as seconds.</summary>
-        internal static string FormatDuration(TimeSpan duration)
-        {
-            if (duration.TotalSeconds >= 60 && duration.Seconds == 0)
-                return duration.TotalMinutes == 1 ? "1 minute" : $"{(int)duration.TotalMinutes} minutes";
-
-            return $"{(int)Math.Round(duration.TotalSeconds)} seconds";
-        }
-
-        internal static string Shorten(string title) =>
-            title.Length <= MaxTitleLength ? title : title[..(MaxTitleLength - 1)].TrimEnd() + "…";
+        private static string Votes(int count) => VoteFormat.Count(count, "vote");
 
         /// <param name="releaseHold">
         /// Lets a video that waits for this vote start (the vote was cancelled or failed). Not on dispose: the app is
@@ -541,31 +417,31 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             _winner = null;
             if (winner.Revotes >= MaxRevotes)
             {
-                Logger.Log($"The winner \"{winner.Title}\" could not be played either; no more revotes, the next video plays.");
+                _log.Log($"The winner \"{winner.Title}\" could not be played either; no more revotes, the next video plays.");
                 return;
             }
 
             if (_session != null)
             {
-                Logger.Log($"The winner \"{winner.Title}\" could not be played; another vote runs, so there is no revote.");
+                _log.Log($"The winner \"{winner.Title}\" could not be played; another vote runs, so there is no revote.");
                 return;
             }
 
             if (!_chat.IsConnected)
             {
-                Logger.Log($"The winner \"{winner.Title}\" could not be played; the chat is not connected, so there is no revote.");
+                _log.Log($"The winner \"{winner.Title}\" could not be played; the chat is not connected, so there is no revote.");
                 return;
             }
 
-            Logger.Log($"The winner \"{winner.Title}\" ({videoId}) could not be played; the chat votes again.");
-            RevoteAsync(winner).FireAndForget("The revote failed.");
+            _log.Log($"The winner \"{winner.Title}\" ({videoId}) could not be played; the chat votes again.");
+            RevoteAsync(winner).FireAndForget(_log, "The revote failed.");
         }
 
         private async Task RevoteAsync(HandedOverWinner failed)
         {
             var reply = await StartCoreAsync("a failed winner", afterCurrent: false, RevoteDuration, revote: failed);
             if (reply != null)
-                Logger.Log($"The revote did not start: {reply}");
+                _log.Log($"The revote did not start: {reply}");
         }
 
         public void Dispose()
@@ -578,8 +454,6 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             if (_session != null)
                 EndSession(_session, releaseHold: false);
         }
-
-        private sealed record VoteOption(string VideoId, string Title);
 
         /// <summary>A winner that was handed to playback, and how many revotes came before it (0 for a regular vote).</summary>
         private sealed record HandedOverWinner(string VideoId, string Title, int Revotes);
@@ -618,8 +492,17 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             public List<VoteOption> Options { get; } = new();
 
-            /// <summary>Voter (user ID or login name) → zero-based option index.</summary>
-            public Dictionary<string, int> Votes { get; } = new(StringComparer.Ordinal);
+            /// <summary>Each viewer's zero-based option index.</summary>
+            public BallotBox<int> Ballots { get; } = new();
+
+            /// <summary>The votes per option.</summary>
+            public int[] Counts()
+            {
+                var counts = new int[Options.Count];
+                foreach (var choice in Ballots.Choices)
+                    counts[choice]++;
+                return counts;
+            }
         }
     }
 }

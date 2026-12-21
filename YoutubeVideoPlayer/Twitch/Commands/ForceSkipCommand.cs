@@ -8,10 +8,12 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!forceskip</c> (moderators and broadcaster only): skips to the next video at once, without a vote.</summary>
     public sealed class ForceSkipCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly ILog _log;
+        private readonly IPlaybackTransport _playback;
 
-        public ForceSkipCommand(IPlaybackControl playback, TimeSpan cooldown)
+        public ForceSkipCommand(ILog log, IPlaybackTransport playback, TimeSpan cooldown)
         {
+            _log = log;
             _playback = playback;
             Cooldown = cooldown;
         }
@@ -33,7 +35,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
             var title = _playback.Current?.Title;
 
             // Loading the next video can take a while, so reply right away instead of awaiting it.
-            _playback.SkipAsync().FireAndForget("Skipping via !forceskip failed.");
+            _playback.SkipAsync().FireAndForget(_log, "Skipping via !forceskip failed.");
 
             var reply = string.IsNullOrWhiteSpace(title)
                 ? $"Skipped to the next video (requested by {context.DisplayName})."

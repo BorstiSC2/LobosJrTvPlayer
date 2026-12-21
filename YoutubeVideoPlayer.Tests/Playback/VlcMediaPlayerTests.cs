@@ -11,7 +11,7 @@ public class VlcMediaPlayerTests
     [Fact]
     public void NewPlayer_IsIdle()
     {
-        using var player = new VlcMediaPlayer();
+        using var player = new VlcMediaPlayer(TestLog.Null);
 
         Assert.False(player.IsPlaying);
         Assert.Equal(nameof(VLCState.NothingSpecial), player.State);
@@ -22,7 +22,7 @@ public class VlcMediaPlayerTests
     [Fact]
     public void MuteAndVolume_AreForwardedToLibVlc()
     {
-        using var player = new VlcMediaPlayer();
+        using var player = new VlcMediaPlayer(TestLog.Null);
 
         player.Mute = true;
         player.Volume = 30;
@@ -34,7 +34,7 @@ public class VlcMediaPlayerTests
     [Fact]
     public async Task Play_ThenStop_ReleasesTheMedia()
     {
-        using var player = new VlcMediaPlayer();
+        using var player = new VlcMediaPlayer(TestLog.Null);
         var file = Path.Combine(Path.GetTempPath(), "ytp-tests-missing-" + Guid.NewGuid().ToString("N") + ".mp4");
 
         player.Play(file, file + ".audio"); // a missing file only makes VLC report an error asynchronously
@@ -49,7 +49,7 @@ public class VlcMediaPlayerTests
     [Fact]
     public async Task AfterDispose_CommandsAreIgnored()
     {
-        var player = new VlcMediaPlayer();
+        var player = new VlcMediaPlayer(TestLog.Null);
 
         player.Dispose();
         player.Dispose(); // idempotent
@@ -65,7 +65,7 @@ public class VlcMediaPlayerTests
     [Fact]
     public void Dispose_CanBeCalledAfterPlaying()
     {
-        var player = new VlcMediaPlayer();
+        var player = new VlcMediaPlayer(TestLog.Null);
         player.Play(Path.Combine(Path.GetTempPath(), "missing.mp4"), null);
 
         player.Dispose();
@@ -74,7 +74,7 @@ public class VlcMediaPlayerTests
     [Fact]
     public void MissingFile_RaisesEncounteredErrorOrEndReached()
     {
-        using var player = new VlcMediaPlayer();
+        using var player = new VlcMediaPlayer(TestLog.Null);
         using var finished = new ManualResetEventSlim();
         player.EncounteredError += (_, _) => finished.Set();
         player.EndReached += (_, _) => finished.Set();
@@ -87,7 +87,7 @@ public class VlcMediaPlayerTests
     [Fact]
     public void VlcsOwnErrors_AreKeptForTheLog()
     {
-        using var player = new VlcMediaPlayer();
+        using var player = new VlcMediaPlayer(TestLog.Null);
         using var finished = new ManualResetEventSlim();
         player.EncounteredError += (_, _) => finished.Set();
         player.EndReached += (_, _) => finished.Set();

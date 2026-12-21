@@ -1,9 +1,6 @@
 using System;
 using System.ComponentModel;
-using System.Linq;
 using System.Drawing;
-using System.Drawing.Imaging;
-using System.Windows.Forms;
 
 namespace YouTubeVideoPlayer.UI
 {
@@ -23,6 +20,12 @@ namespace YouTubeVideoPlayer.UI
     /// runs only while an animation runs or the ticker scrolls.
     /// </para>
     /// <para>
+    /// The parts are apart: <see cref="StripTransition"/> says how visible the pill and its text are and how big the pill
+    /// is; the contents (<see cref="TitleContent"/>, <see cref="TickerStripContent"/>, behind <see cref="IStripContent"/>)
+    /// know their width, picture, rendering and drawing. This control decides what should be shown, applies the size and
+    /// composes the frame.
+    /// </para>
+    /// <para>
     /// The ticker moves a whole number of pixels per refresh (<see cref="PixelsPerFrame"/>), so every frame moves it by the
     /// same distance; a refresh the UI thread missed is made up in the next frame. Fades and the resize follow elapsed time.
     /// </para>
@@ -36,44 +39,23 @@ namespace YouTubeVideoPlayer.UI
             Ticker
         }
 
-        internal static readonly TimeSpan FadeDuration = TimeSpan.FromMilliseconds(150);
-        internal static readonly TimeSpan ResizeDuration = TimeSpan.FromMilliseconds(200);
+        internal static readonly TimeSpan FadeDuration = StripTransition.FadeDuration;
+        internal static readonly TimeSpan ResizeDuration = StripTransition.ResizeDuration;
 
         /// <summary>The ticker's speed at 96 DPI; scaled with the display, and rounded to whole pixels per refresh.</summary>
         private const double BasePixelsPerSecond = 120;
 
-        private readonly TimeProvider _time;
+        private readonly StripTransition _transition;
         private readonly FrameClock _clock;
 
-        private string _title = string.Empty;
-        private AnimatedAvatar? _titleAvatar;
-        private AnimatedAvatar? _tickerAvatar;
-        private TickerContent? _ticker;
-        private string? _tickerKey;
+        private readonly TitleContent _title = new();
+        private readonly TickerStripContent _ticker = new();
         private int _availableWidth = 100;
         private Point _bottomLeft;
 
-        private Content _shown = Content.None;
-        private string? _shownTickerKey;
-
-        // The standing part (the caption row of the ticker: "Vote · !vote 1–3 · 1:20") and the body (the status text, or
-        // the items that scroll), each rendered once on transparent; the keys say what they show, so an unchanged part is
-        // not rendered again.
-        private Bitmap? _standing;
-        private Bitmap? _body;
-        private string? _standingKey;
-        private string? _bodyKey;
-        private double _alpha;     // the text (and the circle's icon)
-        private double _boxAlpha;  // the pill and its circle: 0 while nothing is shown
-        private int _scrollOffset;
+        private IStripContent? _shown;
         private double _frameDebt;
         private double? _frameRate;
-        private long _lastTick;
-
-        private Size _resizeFrom;
-        private Size _resizeTo;
-        private long _resizeStart;
-        private bool _resizing;
 
         /// <param name="timeProvider">The clock for the animation; <see cref="TimeProvider.System"/> by default.</param>
         public TitleStrip(TimeProvider? timeProvider = null)
@@ -86,7 +68,7 @@ namespace YouTubeVideoPlayer.UI
         internal TitleStrip(TimeProvider? timeProvider, bool layered)
             : base(layered, timeProvider)
         {
-            _time = timeProvider ?? TimeProvider.System;
+            _transition = new StripTransition(timeProvider ?? TimeProvider.System);
             Size = new Size(0, Style.PillHeight);
 
             _clock = new FrameClock(refreshes =>
@@ -101,20 +83,20 @@ namespace YouTubeVideoPlayer.UI
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string Title
         {
-            get => _title;
+            get => _title.Text;
             set
             {
                 value ??= string.Empty;
-                if (value == _title)
+                if (value == _title.Text)
                     return;
 
-                _title = value;
-                if (_shown == Content.Title && Desired == Content.Title)
+                _title.Text = value;
+                if (_shown == _title && !IsSwitching)
                 {
                     // A new title is not a transition: it replaces the old one at once.
                     Render(force: true);
-                    if (!_resizing)
-                        ApplySize(TargetSize(Content.Title));
+                    if (!_transition.IsResizing)
+                        ApplySize(TargetSize(_title));
                     Present();
                 }
 
@@ -126,10 +108,10 @@ namespace YouTubeVideoPlayer.UI
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal AnimatedAvatar? TitleAvatar
         {
-            get => _titleAvatar;
+            get => _title.Avatar;
             set
             {
-                _titleAvatar = value;
+                _title.Avatar = value;
                 UpdateShownAvatar();
             }
         }
@@ -138,10 +120,10 @@ namespace YouTubeVideoPlayer.UI
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal AnimatedAvatar? TickerAvatar
         {
-            get => _tickerAvatar;
+            get => _ticker.Avatar;
             set
             {
-                _tickerAvatar = value;
+                _ticker.Avatar = value;
                 UpdateShownAvatar();
             }
         }
@@ -152,25 +134,22 @@ namespace YouTubeVideoPlayer.UI
         /// </summary>
         private void UpdateShownAvatar()
         {
-            if (_shown == Content.Ticker)
-                Avatar = _tickerAvatar;
-            else if (_shown == Content.Title)
-                Avatar = _titleAvatar;
+            if (_shown != null)
+                Avatar = _shown.Avatar;
         }
 
         /// <summary>What the vote ticker shows; <c>null</c> shows the title.</summary>
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public TickerContent? Ticker
         {
-            get => _ticker;
+            get => _ticker.Ticker;
             set
             {
-                if (value == _ticker)
+                if (value == _ticker.Ticker)
                     return;
 
-                _ticker = value;
-                _tickerKey = TickerKey(value);
-                if (_shown == Content.Ticker && Desired == Content.Ticker && _tickerKey == _shownTickerKey)
+                _ticker.Ticker = value;
+                if (_shown == _ticker && !IsSwitching)
                 {
                     // New counts or time: the items keep scrolling from where they are.
                     Render();
@@ -193,8 +172,7 @@ namespace YouTubeVideoPlayer.UI
                     return;
 
                 _availableWidth = value;
-                if (_shown == Content.Title)
-                    Render(force: true); // the end ellipsis depends on the width
+                Render(); // what depends on the width (the end ellipsis) is rendered again
 
                 if (!IsAnimating)
                     ApplySize(TargetSize(_shown));
@@ -226,68 +204,35 @@ namespace YouTubeVideoPlayer.UI
         /// <summary>How far the ticker moves per refresh: the same whole number of pixels every frame.</summary>
         internal int PixelsPerFrame => Math.Max(1, (int)Math.Round(BasePixelsPerSecond * DeviceDpi / 96.0 / FrameRate));
 
-        internal Content Shown => _shown;
+        internal Content Shown => _shown?.Kind ?? Content.None;
 
         /// <summary>How visible the text is: 0 (faded out) to 1.</summary>
-        internal double ContentAlpha => _alpha;
+        internal double ContentAlpha => _transition.ContentAlpha;
 
         /// <summary>How visible the pill itself is: 0 to 1. It only fades when the strip appears or disappears.</summary>
-        internal double BoxAlpha => _boxAlpha;
+        internal double BoxAlpha => _transition.BoxAlpha;
 
         /// <summary>How far the ticker has scrolled since its text entered from the right (wraps after each loop).</summary>
-        internal int ScrollOffset => _scrollOffset;
+        internal int ScrollOffset => _ticker.ScrollOffset;
 
-        internal bool IsAnimating =>
-            IsSwitching || _resizing || Size != TargetSize(_shown) || (_shown != Content.None && (_alpha < 1 || _boxAlpha < 1));
+        internal bool IsAnimating => _transition.IsAnimating(Desired?.Key, Size, TargetSize(_shown));
 
         internal bool IsClockRunning => _clock.IsRunning;
 
-        private Content Desired =>
-            _ticker != null ? Content.Ticker
-            : _title.Length > 0 ? Content.Title
-            : Content.None;
+        /// <summary>What should be shown: a vote's ticker before the status text; <c>null</c> for nothing.</summary>
+        private IStripContent? Desired =>
+            _ticker.Ticker != null ? _ticker
+            : _title.Text.Length > 0 ? _title
+            : null;
 
         /// <summary>Something else has to be shown: the other content, or another ticker.</summary>
-        private bool IsSwitching => _shown != Desired || (_shown == Content.Ticker && _shownTickerKey != _tickerKey);
+        private bool IsSwitching => _transition.IsSwitching(Desired?.Key);
 
-        /// <summary>
-        /// Which ticker it is: the badge and the items, without counts and time. A ticker with another key is another vote
-        /// (or its options have just been found) and cross-fades; one with the same key only changes in place.
-        /// </summary>
-        private static string? TickerKey(TickerContent? ticker) =>
-            ticker == null
-                ? null
-                : string.Join("\n", new[]{ ticker.Icon.ToString(), ticker.Label, ticker.Lead ?? "", ticker.Hint ?? "" }
-                    .Concat(ticker.Items.Select(i => $"{i.Number} {i.Text}")));
-
-        private int PillHeight => Style.PillHeight;
-
-        private int TextLeft => Style.TextLeft(PillHeight);
-
-        private int TextRight => Style.TextRight(PillHeight);
-
-        /// <summary>Where the items scroll: from right of the circle to just before the round end.</summary>
-        private int ScrollLeft => TextLeft;
-
-        private int ScrollWidth => Math.Max(0, Width - Style.Scale(16) - ScrollLeft);
-
-        /// <summary>The items and the gap before they start again.</summary>
-        private int LoopLength => (_body?.Width ?? 0) + Math.Max(Style.Scale(50), ScrollWidth / 3);
-
-        /// <summary>The rows of the ticker: the items, and the caption below them; together centred in the pill.</summary>
-        private (int Top, int Height, int CaptionTop, int CaptionHeight) Rows
-        {
-            get
-            {
-                var top = Style.Title.Height;
-                var caption = Style.Caption.Height;
-                var y = (PillHeight - top - caption) / 2;
-                return (y, top, y + top, caption);
-            }
-        }
+        /// <summary>What the contents are measured and drawn with: the style, the widest the strip may be, its size now.</summary>
+        private StripLayout Measures => new(Style, _availableWidth, Width, Height);
 
         /// <summary>The width the status text needs: the circle and the text.</summary>
-        internal int TitleWidth(string title) => TextLeft + OverlayStyle.Measure(title, Style.Title) + TextRight;
+        internal int TitleWidth(string title) => TitleContent.WidthFor(title, Measures);
 
         /// <summary>
         /// Moves the animation and the ticker to the current time. The frame clock passes the number of refreshes since
@@ -295,105 +240,51 @@ namespace YouTubeVideoPlayer.UI
         /// </summary>
         internal void Advance(int? refreshes = null)
         {
-            var now = _time.GetTimestamp();
-            var seconds = Math.Max(0, _time.GetElapsedTime(_lastTick, now).TotalSeconds);
-            _lastTick = now;
-            var fadeStep = seconds / FadeDuration.TotalSeconds;
-
             var desired = Desired;
-            if (IsSwitching && desired == Content.None)
+            var step = _transition.Advance(desired?.Key, Size, TargetSize(desired));
+            switch (step.Change)
             {
-                // Hiding: the pill fades out together with its text; both reach zero at the same moment, in place.
-                _resizing = false;
-                var box = Math.Max(0, _boxAlpha - fadeStep);
-                _alpha = _boxAlpha > 0 ? _alpha * box / _boxAlpha : 0;
-                _boxAlpha = box;
-                if (_boxAlpha <= 0)
-                {
-                    _alpha = 0;
-                    _shown = Content.None;
-                    _shownTickerKey = null;
-                    Render();
-                    ApplySize(TargetSize(Content.None));
-                }
-            }
-            else if (IsSwitching)
-            {
-                // The old content fades out first; at zero the new one takes its place (still invisible).
-                _alpha = Math.Max(0, _alpha - fadeStep);
-                if (_alpha <= 0)
-                {
-                    var appearing = _shown == Content.None || _boxAlpha <= 0;
+                case StripChange.Swapped:
+                    // The old content has faded out: the new one takes its place, from its beginning.
+                    _shown?.Leave();
                     _shown = desired;
                     UpdateShownAvatar();
-                    _shownTickerKey = desired == Content.Ticker ? _tickerKey : null;
-                    _scrollOffset = 0;
                     _frameDebt = 0;
                     Render();
-                    if (appearing)
-                    {
-                        // Nothing was shown: the pill takes its size at once and fades in with its text.
-                        _resizing = false;
-                        ApplySize(TargetSize(desired));
-                    }
-                }
-            }
-            else
-            {
-                var target = TargetSize(_shown);
-                if (Size != target || _resizing)
-                {
-                    ResizeTowards(target, now);
-                }
-                else if (_shown != Content.None && (_alpha < 1 || _boxAlpha < 1))
-                {
-                    _alpha = Math.Min(1, _alpha + fadeStep);
-                    _boxAlpha = Math.Min(1, _boxAlpha + fadeStep);
-                }
+                    break;
+
+                case StripChange.Hidden:
+                    _shown?.Leave();
+                    _shown = null;
+                    break;
             }
 
-            if (_shown == Content.Ticker)
-                Scroll(refreshes ?? RefreshesIn(seconds));
+            if (step.Size is { } size)
+                ApplySize(size);
 
-            if (_shown == Content.None && desired == Content.None && Width == 0)
+            if (_shown is { Scrolls: true } shown)
+                shown.Scroll((refreshes ?? RefreshesIn(step.Seconds)) * PixelsPerFrame, Measures);
+
+            if (_shown == null && desired == null && Width == 0)
                 Visible = false;
 
             Present();
-            if (!IsAnimating && _shown != Content.Ticker)
+            if (!IsAnimating && _shown?.Scrolls != true)
                 _clock.Stop();
         }
 
         private void Retarget()
         {
-            if (Desired != Content.None)
+            var desired = Desired;
+            if (desired != null)
                 Visible = true;
 
-            if ((IsAnimating || Desired == Content.Ticker) && !_clock.IsRunning)
+            if ((IsAnimating || desired?.Scrolls == true) && !_clock.IsRunning)
             {
-                _lastTick = _time.GetTimestamp();
+                _transition.Restart();
                 _frameDebt = 0;
                 _clock.Start();
             }
-        }
-
-        private void ResizeTowards(Size target, long now)
-        {
-            if (!_resizing || _resizeTo != target)
-            {
-                _resizing = true;
-                _resizeFrom = Size;
-                _resizeTo = target;
-                _resizeStart = now;
-            }
-
-            var progress = Math.Min(1, _time.GetElapsedTime(_resizeStart, now).TotalSeconds / ResizeDuration.TotalSeconds);
-            var eased = progress < 0.5 ? 2 * progress * progress : 1 - Math.Pow(-2 * progress + 2, 2) / 2; // ease in-out
-            ApplySize(new Size(
-                (int)Math.Round(_resizeFrom.Width + (_resizeTo.Width - _resizeFrom.Width) * eased),
-                (int)Math.Round(_resizeFrom.Height + (_resizeTo.Height - _resizeFrom.Height) * eased)));
-
-            if (progress >= 1)
-                _resizing = false;
         }
 
         /// <summary>Whole refreshes in <paramref name="seconds"/>; the fraction is carried over, so nothing is lost.</summary>
@@ -405,22 +296,9 @@ namespace YouTubeVideoPlayer.UI
             return refreshes;
         }
 
-        private void Scroll(int refreshes)
-        {
-            _scrollOffset += refreshes * PixelsPerFrame;
-
-            // Once the items have run through completely, they start over one loop further on.
-            var loop = LoopLength;
-            while (loop > 0 && ScrollWidth - _scrollOffset <= -loop)
-                _scrollOffset -= loop;
-        }
-
-        private Size TargetSize(Content content) => content switch
-        {
-            Content.Ticker => new Size(_availableWidth, PillHeight),
-            Content.Title => new Size(Math.Min(_availableWidth, TitleWidth(_title)), PillHeight),
-            _ => new Size(0, Height)
-        };
+        /// <summary>The size of the pill for a content; for none, no width at the current height.</summary>
+        private Size TargetSize(IStripContent? content) =>
+            content == null ? new Size(0, Height) : new Size(content.TargetWidth(Measures), Style.PillHeight);
 
         private void ApplySize(Size size) =>
             SetBounds(_bottomLeft.X, Math.Max(0, _bottomLeft.Y - size.Height), size.Width, size.Height);
@@ -429,98 +307,7 @@ namespace YouTubeVideoPlayer.UI
         /// Renders what is shown once, on transparent, so a frame only has to compose it: the parts whose content did not
         /// change are kept (unless <paramref name="force"/>).
         /// </summary>
-        private void Render(bool force = false)
-        {
-            var style = Style;
-            string? standingKey = null, bodyKey = null;
-            Func<Bitmap?>? standing = null, body = null;
-
-            if (_shown == Content.Title)
-            {
-                var textWidth = Math.Max(0, Math.Min(_availableWidth, TitleWidth(_title)) - TextLeft - TextRight);
-                bodyKey = $"{_title}|{textWidth}";
-                body = () => RenderBitmap(textWidth, PillHeight, g =>
-                    OverlayStyle.DrawText(g, _title, style.Title, Color.White, new RectangleF(0, 0, textWidth, PillHeight), ellipsis: true));
-            }
-            else if (_shown == Content.Ticker && _ticker is { } ticker)
-            {
-                var rows = Rows;
-                var caption = Caption(ticker);
-                var captionWidth = Math.Max(0, _availableWidth - TextLeft - TextRight);
-                standingKey = $"{caption.Label}|{caption.Details}|{captionWidth}";
-                standing = () => RenderBitmap(captionWidth, rows.CaptionHeight, g =>
-                {
-                    var label = caption.Details.Length == 0 ? caption.Label : caption.Label + " · ";
-                    var x = OverlayStyle.Measure(label, style.Caption);
-                    var row = new RectangleF(0, 0, captionWidth, rows.CaptionHeight);
-                    OverlayStyle.DrawText(g, label, style.Caption, OverlayStyle.AccentSoft, row, ellipsis: true);
-                    OverlayStyle.DrawText(g, caption.Details, style.Caption, OverlayStyle.Muted,
-                        row with { X = x, Width = Math.Max(0, captionWidth - x) }, ellipsis: true);
-                });
-                bodyKey = string.Join("|", ticker.Items.Select(i => i.ToString())) + "|" + ticker.Lead;
-                body = () => RenderBitmap(BodyWidth(style, ticker), rows.Height, g => DrawBody(g, style, ticker, rows.Height));
-            }
-
-            if (force || standingKey != _standingKey)
-            {
-                _standing?.Dispose();
-                _standing = standing?.Invoke();
-                _standingKey = standingKey;
-            }
-
-            if (force || bodyKey != _bodyKey)
-            {
-                _body?.Dispose();
-                _body = body?.Invoke();
-                _bodyKey = bodyKey;
-            }
-        }
-
-        /// <summary>
-        /// The caption row: the vote's word ("Vote", "Skip this video?") and, muted, what to type and the time left. The time
-        /// is at the end: it may only be known a few seconds after the ticker appears, and must not push the rest aside.
-        /// </summary>
-        private static (string Label, string Details) Caption(TickerContent ticker) =>
-            (ticker.Label, string.Join(" · ", new[] { ticker.Hint, ticker.Time }.Where(part => !string.IsNullOrEmpty(part))));
-
-        private static int BodyWidth(OverlayStyle style, TickerContent ticker)
-        {
-            var space = style.Scale(14);
-            var width = ticker.Items.Sum(style.ItemWidth);
-            if (ticker.Lead != null)
-                width += space + OverlayStyle.Measure(ticker.Lead, style.Text) + space;
-            return width;
-        }
-
-        private static void DrawBody(Graphics g, OverlayStyle style, TickerContent ticker, int height)
-        {
-            var space = style.Scale(14);
-            var x = 0;
-            if (ticker.Lead != null)
-            {
-                var width = OverlayStyle.Measure(ticker.Lead, style.Text);
-                OverlayStyle.DrawText(g, ticker.Lead, style.Text, OverlayStyle.Muted, new RectangleF(x + space, 0, width + 1, height));
-                x += space + width + space;
-            }
-
-            foreach (var item in ticker.Items)
-                x += style.DrawItem(g, x, 0, height, item);
-        }
-
-        private static Bitmap? RenderBitmap(int width, int height, Action<Graphics> draw)
-        {
-            if (width <= 0 || height <= 0)
-                return null;
-
-            var bitmap = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(bitmap))
-            {
-                g.Clear(Color.Transparent);
-                draw(g);
-            }
-
-            return bitmap;
-        }
+        private void Render(bool force = false) => _shown?.Render(Measures, force);
 
         /// <summary>A new DPI: everything is rendered again.</summary>
         private protected override void OnStyleChanged()
@@ -532,76 +319,18 @@ namespace YouTubeVideoPlayer.UI
 
         private protected override void DrawFrame(Graphics g)
         {
-            if (_boxAlpha <= 0)
+            var boxAlpha = _transition.BoxAlpha;
+            if (boxAlpha <= 0)
                 return;
 
             var style = Style;
-            var height = Height;
-            OverlayStyle.FillPill(g, new RectangleF(0, 0, Width, height), _boxAlpha);
-            var circle = style.Circle(height);
-            OverlayStyle.FillCircle(g, circle, _boxAlpha);
+            OverlayStyle.FillPill(g, new RectangleF(0, 0, Width, Height), boxAlpha);
+            var circle = style.Circle(Height);
+            OverlayStyle.FillCircle(g, circle, boxAlpha);
 
-            if (_alpha <= 0)
-                return;
-
-            if (_shown == Content.Ticker && _ticker is { } ticker)
-            {
-                // The vote's avatar stays while the ticker cross-fades; only an icon fades with the text.
-                if (Avatar is { } avatar)
-                    style.DrawAvatar(g, circle, avatar, AvatarFrame);
-                else
-                    OverlayStyle.DrawGlyph(g, ticker.Icon, style.LargeIcon, circle, _alpha);
-                var rows = Rows;
-
-                // The items scroll from the right end to the circle, where they disappear.
-                if (_body is { } body)
-                {
-                    var loop = LoopLength;
-                    g.SetClip(new Rectangle(ScrollLeft, 0, ScrollWidth, height));
-                    for (var x = ScrollLeft + ScrollWidth - _scrollOffset; x < ScrollLeft + ScrollWidth && loop > 0; x += loop)
-                    {
-                        if (x + body.Width > ScrollLeft)
-                            Draw(g, body, x, rows.Top);
-                    }
-
-                    g.ResetClip();
-                }
-
-                if (_standing is { } standing)
-                {
-                    g.SetClip(new Rectangle(0, 0, Math.Max(0, Width - TextRight / 2), height));
-                    Draw(g, standing, TextLeft, rows.CaptionTop);
-                    g.ResetClip();
-                }
-            }
-            else if (_shown == Content.Title)
-            {
-                if (Avatar is { } avatar)
-                    style.DrawAvatar(g, circle, avatar, AvatarFrame);
-                else
-                    style.DrawPlay(g, circle, _alpha);
-                if (_body is { } body)
-                {
-                    g.SetClip(new Rectangle(0, 0, Math.Max(0, Width - TextRight / 2), height));
-                    Draw(g, body, TextLeft, 0);
-                    g.ResetClip();
-                }
-            }
-        }
-
-        private void Draw(Graphics g, Bitmap bitmap, int x, int y)
-        {
-            // Pixel rectangles on both sides: the bitmap's own DPI must not scale it.
-            var target = new Rectangle(x, y, bitmap.Width, bitmap.Height);
-            if (_alpha >= 1)
-            {
-                g.DrawImage(bitmap, target, 0, 0, bitmap.Width, bitmap.Height, GraphicsUnit.Pixel);
-                return;
-            }
-
-            using var attributes = new ImageAttributes();
-            attributes.SetColorMatrix(new ColorMatrix { Matrix33 = (float)_alpha });
-            g.DrawImage(bitmap, target, 0, 0, bitmap.Width, bitmap.Height, GraphicsUnit.Pixel, attributes);
+            var alpha = _transition.ContentAlpha;
+            if (alpha > 0)
+                _shown?.Draw(g, Measures, circle, Avatar, AvatarFrame, alpha);
         }
 
         protected override void Dispose(bool disposing)
@@ -609,10 +338,8 @@ namespace YouTubeVideoPlayer.UI
             if (disposing)
             {
                 _clock.Dispose();
-                _standing?.Dispose();
-                _standing = null;
-                _body?.Dispose();
-                _body = null;
+                _title.Dispose();
+                _ticker.Dispose();
             }
 
             base.Dispose(disposing);

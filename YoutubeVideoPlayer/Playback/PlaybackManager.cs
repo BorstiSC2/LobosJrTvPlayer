@@ -25,7 +25,7 @@ namespace YouTubeVideoPlayer.Playback
     /// Must be created on the UI thread. All player events and timer ticks are marshalled onto the
     /// captured <see cref="SynchronizationContext"/>, so every member and event runs on that thread.
     /// </remarks>
-    public sealed class PlaybackManager : IPlaybackControl, IDisposable
+    public sealed class PlaybackManager : IPlayback, IDisposable
     {
         /// <summary>Max buffering before skipping to the next video.</summary>
         public static readonly TimeSpan BufferingTimeout = TimeSpan.FromSeconds(30);
@@ -68,6 +68,7 @@ namespace YouTubeVideoPlayer.Playback
         /// </summary>
         public static readonly TimeSpan FailedStartWindow = TimeSpan.FromSeconds(30);
 
+        private readonly ILog _log;
         private readonly SynchronizationContext _context;
         private readonly IYouTubeService _youtube;
         private readonly IVideoSource _videoSource;
@@ -77,16 +78,14 @@ namespace YouTubeVideoPlayer.Playback
         private readonly ContextTimer _failSafeTimer;
         private readonly ContextTimer _resumeCheckTimer;
         private readonly NextVideoPrefetcher _prefetcher;
+        private readonly SerializedOperationRunner _operations;
+        private readonly PlaybackHoldController _holds;
+        private readonly VolumeState _volume;
 
-        private CancellationTokenSource? _playNextCancellationTokenSource;
-        private Task? _playNextTask;
         private string? _queuedVideoId;
         private string? _requestedVideoLoading;
         private bool _currentIsRequested;
         private string? _failedRequest;
-        private PlaybackHold? _hold;
-        private bool _isWaitingForHold;
-        private DateTimeOffset _waitingSince;
         private bool _failSafeTriggered;
         private long _failSafePlaybackTime = long.MinValue;
         private long _lastKnownPositionMs = -1;
@@ -100,18 +99,25 @@ namespace YouTubeVideoPlayer.Playback
         private bool _isPaused;
         private bool _isStandby;
         private bool _standbyReady;
-        private int _volume = 100;
-        private bool _isMuted;
         private bool _disposed;
 
-        public PlaybackManager(IYouTubeService youtube, IVideoSource videoSource, IMediaPlayer player, TimeProvider? timeProvider = null)
+        public PlaybackManager(ILog log, IYouTubeService youtube, IVideoSource videoSource, IMediaPlayer player, TimeProvider? timeProvider = null)
         {
+            _log = log;
+            _operations = new SerializedOperationRunner(log);
             _context = SynchronizationContext.Current
                 ?? throw new InvalidOperationException("PlaybackManager must be created on the UI thread.");
             _youtube = youtube;
             _videoSource = videoSource;
             _player = player;
             _time = timeProvider ?? TimeProvider.System;
+
+            _volume = new VolumeState(_player);
+            _volume.Changed += (_, __) => VolumeChanged?.Invoke(this, EventArgs.Empty);
+
+            _holds = new PlaybackHoldController(_log, _time);
+            _holds.WaitingChanged += (_, __) => StateChanged?.Invoke(this, EventArgs.Empty);
+            _holds.Released += (_, __) => PlayNextAsync().FireAndForget(_log, "PlayNextAsync after a released hold failed.");
 
             _player.EndReached += (_, __) => PostFromPlayer(OnEndReached);
             _player.Buffering += (_, cache) => PostFromPlayer(() => OnBuffering(cache));
@@ -123,7 +129,7 @@ namespace YouTubeVideoPlayer.Playback
             _resumeCheckTimer = new ContextTimer(_context, ResumeCheckInterval, periodic: true, OnResumeCheckTick, _time);
 
             // While a video plays, the next one is chosen and resolved, so the change has no gap.
-            _prefetcher = new NextVideoPrefetcher(_youtube, _videoSource, () => _queuedVideoId, _time);
+            _prefetcher = new NextVideoPrefetcher(_log, _youtube, _videoSource, () => _queuedVideoId, _time);
             _prefetcher.PreparationFinished += (_, __) => OnPreparationFinished();
             _videoSource.SequenceChanged += OnSequenceChanged;
         }
@@ -142,31 +148,14 @@ namespace YouTubeVideoPlayer.Playback
 
         public int Volume
         {
-            get => _volume;
-            set
-            {
-                var clamped = Math.Clamp(value, 0, 100);
-                if (clamped == _volume)
-                    return;
-
-                _volume = clamped;
-                _player.Volume = clamped;
-                VolumeChanged?.Invoke(this, EventArgs.Empty);
-            }
+            get => _volume.Volume;
+            set => _volume.Volume = value;
         }
 
         public bool IsMuted
         {
-            get => _isMuted;
-            set
-            {
-                if (value == _isMuted)
-                    return;
-
-                _isMuted = value;
-                _player.Mute = value;
-                VolumeChanged?.Invoke(this, EventArgs.Empty);
-            }
+            get => _volume.IsMuted;
+            set => _volume.IsMuted = value;
         }
 
         /// <summary>A new video is being resolved (shown as "Loading next video...").</summary>
@@ -192,9 +181,9 @@ namespace YouTubeVideoPlayer.Playback
         /// <summary>The video source returned no video, so playback stopped.</summary>
         public event EventHandler? NoVideosAvailable;
 
-        public void AdjustVolume(int delta) => Volume = _volume + delta;
+        public void AdjustVolume(int delta) => _volume.Adjust(delta);
 
-        public void ToggleMute() => IsMuted = !_isMuted;
+        public void ToggleMute() => _volume.ToggleMute();
 
         /// <summary>Whether the current video was paused with <see cref="Pause"/> and not resumed yet.</summary>
         public bool IsPaused => _isPaused;
@@ -215,7 +204,7 @@ namespace YouTubeVideoPlayer.Playback
         /// Whether the current video has ended and the next one waits for a hold (<see cref="HoldNextVideo"/>), e.g. a
         /// chat vote that runs longer than the video. The player is stopped meanwhile, so the picture is black.
         /// </summary>
-        public bool IsWaitingForHold => _isWaitingForHold;
+        public bool IsWaitingForHold => _holds.IsWaiting;
 
         /// <summary>
         /// Whether the stream of the current video broke off and it is being resumed: from the moment that was detected
@@ -236,11 +225,11 @@ namespace YouTubeVideoPlayer.Playback
         /// </summary>
         public ReloadResult Reload()
         {
-            if (_disposed || Current is not { } video || _isStandby || _isWaitingForHold)
+            if (_disposed || Current is not { } video || _isStandby || _holds.IsWaiting)
                 return ReloadResult.NothingPlaying;
 
             // A skip, a resume or another reload is looking a video up; this one would cancel it.
-            if (_playNextTask != null)
+            if (_operations.IsBusy)
                 return ReloadResult.Busy;
 
             // While a resume waits for the video to play on, the player does not know the position (it seeks).
@@ -253,17 +242,7 @@ namespace YouTubeVideoPlayer.Playback
         }
 
         /// <summary>While waiting for a hold: how much longer it is expected to last; <c>null</c> if that is not known (or nothing waits).</summary>
-        public TimeSpan? HoldRemaining
-        {
-            get
-            {
-                if (!_isWaitingForHold || _hold?.Until is not { } until)
-                    return null;
-
-                var remaining = until - _time.GetUtcNow();
-                return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
-            }
-        }
+        public TimeSpan? HoldRemaining => _holds.Remaining;
 
         /// <summary>
         /// Raised when <see cref="IsStandby"/>, <see cref="IsStandbyReady"/>, <see cref="IsPaused"/>,
@@ -281,7 +260,7 @@ namespace YouTubeVideoPlayer.Playback
             if (_disposed || Current != null || _isStandby)
                 return;
 
-            Logger.Log("Standing by: the first video is prepared, playback starts on request.");
+            _log.Log("Standing by: the first video is prepared, playback starts on request.");
             SetState(standby: true, paused: false);
             RestartPrefetch();
         }
@@ -333,7 +312,7 @@ namespace YouTubeVideoPlayer.Playback
         /// </summary>
         public void Pause()
         {
-            if (_disposed || _isPaused || _isWaitingForHold || Current == null)
+            if (_disposed || _isPaused || _holds.IsWaiting || Current == null)
                 return;
 
             StopBufferingWatch();
@@ -366,7 +345,7 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured trying to stop the current video before skipping.", ex);
+                _log.Log("Exception occured trying to stop the current video before skipping.", ex);
             }
 
             return PlayNextAsync();
@@ -411,12 +390,12 @@ namespace YouTubeVideoPlayer.Playback
             // also surfaces as an OperationCanceledException and must fall back to the next video.
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                Logger.Log("PlayVideoAsync operation was canceled.");
+                _log.Log("PlayVideoAsync operation was canceled.");
                 return false;
             }
             catch (Exception ex)
             {
-                Logger.Log($"Playing the requested video '{videoId}' failed; playing the next video instead.", ex);
+                _log.Log($"Playing the requested video '{videoId}' failed; playing the next video instead.", ex);
                 ClearRequestedVideoLoading(videoId);
                 _failedRequest = videoId;
                 return await PlayNextInternalAsync(cancellationToken);
@@ -448,7 +427,7 @@ namespace YouTubeVideoPlayer.Playback
             if (_disposed)
                 return;
 
-            Logger.Log($"Queued video '{videoId}' to play after the current one.");
+            _log.Log($"Queued video '{videoId}' to play after the current one.");
             _queuedVideoId = videoId;
 
             // The queued video is the one to prepare, not whatever was chosen before.
@@ -468,46 +447,10 @@ namespace YouTubeVideoPlayer.Playback
         /// Keeps the next video from starting when the current one ends, until the returned hold is released. The hold
         /// belongs to the video that plays now: an explicit skip or another video ends it, and a newer hold replaces it.
         /// </summary>
-        public IPlaybackHold HoldNextVideo()
-        {
-            var hold = new PlaybackHold(this, Current);
-            if (!_disposed)
-            {
-                Logger.Log($"The video after \"{Current?.Title}\" waits until the hold is released.");
-                _hold = hold;
-            }
-
-            return hold;
-        }
-
-        private void ReleaseHold(PlaybackHold hold)
-        {
-            if (_disposed || !ReferenceEquals(_hold, hold))
-                return;
-
-            _hold = null;
-            if (_isWaitingForHold)
-            {
-                Logger.Log("The hold was released; playing the next video.");
-                PlayNextAsync().FireAndForget("PlayNextAsync after a released hold failed.");
-            }
-        }
+        public IPlaybackHold HoldNextVideo() => _holds.HoldNextVideo(Current);
 
         /// <summary>Drops the hold and stops waiting for it.</summary>
-        private void EndHold()
-        {
-            _hold = null;
-            SetWaiting(false);
-        }
-
-        private void SetWaiting(bool waiting)
-        {
-            if (_isWaitingForHold == waiting)
-                return;
-
-            _isWaitingForHold = waiting;
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        }
+        private void EndHold() => _holds.End();
 
         /// <summary>
         /// Moves on after the current video ended or failed by itself: to the next video, or, if a hold for this video
@@ -519,13 +462,13 @@ namespace YouTubeVideoPlayer.Playback
             // A vote winner is being looked up and replaces this video in a moment; the next video would cancel it.
             if (_requestedVideoLoading is { } loading)
             {
-                Logger.Log($"Not moving on: the requested video '{loading}' is being loaded and plays next.");
+                _log.Log($"Not moving on: the requested video '{loading}' is being loaded and plays next.");
                 return;
             }
 
-            if (_hold is { } hold && Current != null && ReferenceEquals(hold.Video, Current))
+            if (_holds.Holds(Current))
             {
-                if (!_isWaitingForHold)
+                if (!_holds.IsWaiting)
                     EnterWaiting();
                 return;
             }
@@ -537,17 +480,17 @@ namespace YouTubeVideoPlayer.Playback
 
             if (failedRequest != null)
             {
-                Logger.Log($"The requested video '{failedRequest}' stopped right after its start; playing the next video instead.");
+                _log.Log($"The requested video '{failedRequest}' stopped right after its start; playing the next video instead.");
                 _currentIsRequested = false;
                 _failedRequest = failedRequest;
             }
 
-            PlayNextAsync().FireAndForget(failureMessage);
+            PlayNextAsync().FireAndForget(_log, failureMessage);
         }
 
         private void EnterWaiting()
         {
-            Logger.Log("The video is over; waiting for the hold to be released before the next video starts.");
+            _log.Log("The video is over; waiting for the hold to be released before the next video starts.");
             StopBufferingWatch();
 
             // Late events of the finished video must not start the next one.
@@ -558,14 +501,13 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured trying to stop the video before waiting for the hold.", ex);
+                _log.Log("Exception occured trying to stop the video before waiting for the hold.", ex);
             }
 
-            _waitingSince = _time.GetUtcNow();
             _failSafeTriggered = false;
             SetResuming(false);
             SetState(standby: false, paused: false);
-            SetWaiting(true);
+            _holds.StartWaiting();
         }
 
         private void OnSequenceChanged(object? sender, EventArgs e)
@@ -583,78 +525,20 @@ namespace YouTubeVideoPlayer.Playback
             if (_disposed)
                 return;
 
-            // Cancel and await whatever is registered. Other callers may register a new operation while
-            // we wait, so look again after every await until nothing is left. Between the last check and
-            // the registration below there is no await, so two callers can never both start an operation.
-            while (_playNextCancellationTokenSource is { } previousCancellationTokenSource)
+            var outOfVideos = await _operations.RunAsync(cancellationToken =>
             {
-                var previousTask = _playNextTask;
+                // The previous operation has ended; from here on something is looked up or played, so watch it.
+                if (!_failSafeTimer.IsRunning)
+                    _failSafeTimer.Start();
 
-                Logger.Log("Cancelling previous PlayNextAsync operation...");
-
-                await previousCancellationTokenSource.CancelAsync();
-
-                if (previousTask != null)
-                {
-                    try
-                    {
-                        await previousTask;
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        // Expected when the previous operation was cancelled.
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log("Previous PlayNextAsync operation failed.", ex);
-                    }
-                }
-
-                // Only clear the fields if they still refer to the operation that we captured.
-                if (ReferenceEquals(_playNextCancellationTokenSource, previousCancellationTokenSource))
-                {
-                    _playNextCancellationTokenSource = null;
-                    _playNextTask = null;
-                }
-
-                previousCancellationTokenSource.Dispose();
-            }
-
-            if (_disposed)
-                return;
-
-            if (!_failSafeTimer.IsRunning)
-                _failSafeTimer.Start();
-
-            var cancellationTokenSource = new CancellationTokenSource();
-            _playNextCancellationTokenSource = cancellationTokenSource;
-
-            var currentTask = operation(cancellationTokenSource.Token);
-            _playNextTask = currentTask;
-
-            bool outOfVideos;
-            try
-            {
-                outOfVideos = await currentTask;
-            }
-            finally
-            {
-                // Only clean up if this is still the current operation.
-                if (ReferenceEquals(_playNextTask, currentTask))
-                    _playNextTask = null;
-
-                if (ReferenceEquals(_playNextCancellationTokenSource, cancellationTokenSource))
-                {
-                    _playNextCancellationTokenSource = null;
-                    cancellationTokenSource.Dispose();
-                }
-            }
+                return operation(cancellationToken);
+            });
 
             // Raised after the operation is unregistered: the handlers show modal dialogs, and a new
             // operation started from there must not wait for this one to return.
             if (outOfVideos && !_disposed)
             {
-                if (_playNextCancellationTokenSource == null)
+                if (!_operations.IsBusy)
                     _failSafeTimer.Stop(); // nothing is playing, so there is nothing to watch
 
                 NoVideosAvailable?.Invoke(this, EventArgs.Empty);
@@ -663,7 +547,7 @@ namespace YouTubeVideoPlayer.Playback
 
         private async Task<bool> PlayNextInternalAsync(CancellationToken cancellationToken)
         {
-            Logger.Log("Attempting to play next video...");
+            _log.Log("Attempting to play next video...");
 
             // The video the next one follows. An ordered playlist continues after it; a video that cannot
             // be played moves it forward, so the retry does not pick the same broken video again.
@@ -680,7 +564,7 @@ namespace YouTubeVideoPlayer.Playback
                 string? id = queued ?? prefetched?.VideoId;
                 if (id == null && !_videoSource.TryGetNextVideoId(after, out id))
                 {
-                    Logger.Log("No videos available to play.");
+                    _log.Log("No videos available to play.");
                     _failedRequest = null; // nothing plays instead, so there is nothing to vote about later
                     return !cancellationToken.IsCancellationRequested;
                 }
@@ -706,12 +590,12 @@ namespace YouTubeVideoPlayer.Playback
                 // also surfaces as an OperationCanceledException and has to move on to the next video.
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    Logger.Log("PlayNextAsync operation was canceled.");
+                    _log.Log("PlayNextAsync operation was canceled.");
                     return false;
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log($"Exception occurred in PlayNextAsync for video '{id}'.", ex);
+                    _log.Log($"Exception occurred in PlayNextAsync for video '{id}'.", ex);
 
                     // A queued video that cannot be played must not block the playback: continue with the regular next video.
                     if (queued != null)
@@ -736,7 +620,7 @@ namespace YouTubeVideoPlayer.Playback
         private async Task PlayVideoByIdAsync(
             string idOrUrl, CancellationToken cancellationToken, Task<ResolvedVideo>? resolved = null, bool requested = false)
         {
-            Logger.Log($"Queuing new video with Id: {idOrUrl}");
+            _log.Log($"Queuing new video with Id: {idOrUrl}");
 
             LoadingStarted?.Invoke(this, EventArgs.Empty);
 
@@ -755,7 +639,7 @@ namespace YouTubeVideoPlayer.Playback
             SetResuming(false);
             SetState(standby: false, paused: false);
 
-            _player.Play(video.VideoUrl, video.AudioUrl);
+            _player.Play(video.VideoUrl, video.AudioUrl, userAgent: video.UserAgent);
 
             _currentIsRequested = requested;
             Current = new NowPlaying(idOrUrl, video.Title, video.Duration);
@@ -793,8 +677,7 @@ namespace YouTubeVideoPlayer.Playback
         private void OnPlaying()
         {
             // The player may reset these when a new media starts, so re-apply the user's choice.
-            _player.Volume = _volume;
-            _player.Mute = _isMuted;
+            _volume.Reapply();
             StopBufferingWatch();
         }
 
@@ -818,7 +701,7 @@ namespace YouTubeVideoPlayer.Playback
                 return;
             }
 
-            Logger.Log(video == null
+            _log.Log(video == null
                 ? "The player reported the end of the media; playing the next video."
                 : $"\"{video.Title}\" ({video.VideoId}) ended {where}; playing the next video.");
             if (video != null)
@@ -843,22 +726,9 @@ namespace YouTubeVideoPlayer.Playback
         }
 
         /// <summary>Logs <paramref name="message"/> with the player's own recent warnings and errors.</summary>
-        private void LogPlayerProblem(string message)
-        {
-            var recent = _player.RecentLog();
-            Logger.Log(recent.Length == 0
-                ? message + Environment.NewLine + "The player logged no warnings or errors."
-                : message + Environment.NewLine + "The player's recent warnings and errors:" + Environment.NewLine
-                    + string.Join(Environment.NewLine, recent));
-        }
+        private void LogPlayerProblem(string message) => PlayerProblemLog.Log(_log, _player, message);
 
-        private static string FormatTime(long milliseconds)
-        {
-            if (milliseconds < 0)
-                return "an unknown position";
-
-            return PositionText.Format(TimeSpan.FromMilliseconds(milliseconds));
-        }
+        private static string FormatTime(long milliseconds) => PlayerProblemLog.FormatTime(milliseconds);
 
         /// <summary>
         /// Continues the current video a little before where its stream broke off: it is looked up again (fresh
@@ -872,7 +742,7 @@ namespace YouTubeVideoPlayer.Playback
 
             if (_resumeAttempts >= MaxResumeAttempts)
             {
-                Logger.Log($"\"{video.Title}\" was resumed {_resumeAttempts} times in a row without playing on; moving on to the next video.");
+                _log.Log($"\"{video.Title}\" was resumed {_resumeAttempts} times in a row without playing on; moving on to the next video.");
                 SetResuming(false);
                 return false;
             }
@@ -896,11 +766,11 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured trying to pause the video before resuming it.", ex);
+                _log.Log("Exception occured trying to pause the video before resuming it.", ex);
             }
 
             SetResuming(true, reload);
-            Logger.Log(reload
+            _log.Log(reload
                 ? $"Reloading \"{video.Title}\" ({video.VideoId}) with fresh stream links at {FormatTime(startAt)}."
                 : $"Resuming \"{video.Title}\" ({video.VideoId}) at {FormatTime(startAt)} (attempt {_resumeAttempts} of {MaxResumeAttempts}).");
 
@@ -910,7 +780,7 @@ namespace YouTubeVideoPlayer.Playback
             _failSafePlaybackTime = long.MinValue;
 
             RunPlaybackOperationAsync(token => ResumeInternalAsync(video, TimeSpan.FromMilliseconds(startAt), token))
-                .FireAndForget(reload ? "Reloading the video failed." : "Resuming the video failed.");
+                .FireAndForget(_log, reload ? "Reloading the video failed." : "Resuming the video failed.");
         }
 
         private async Task<bool> ResumeInternalAsync(NowPlaying video, TimeSpan startAt, CancellationToken cancellationToken)
@@ -924,7 +794,7 @@ namespace YouTubeVideoPlayer.Playback
                 _failSafeTriggered = false;
                 _failSafePlaybackTime = long.MinValue;
                 SetState(standby: false, paused: false); // a reloaded video plays, also if it was paused
-                _player.Play(resolved.VideoUrl, resolved.AudioUrl, startAt);
+                _player.Play(resolved.VideoUrl, resolved.AudioUrl, startAt, resolved.UserAgent);
 
                 // The label stays until the video really plays on there (VLC reports 0 while it seeks).
                 _resumeCheckPositionMs = -1;
@@ -933,13 +803,13 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                Logger.Log("Resuming the video was canceled.");
+                _log.Log("Resuming the video was canceled.");
                 SetResuming(false);
                 return false;
             }
             catch (Exception ex)
             {
-                Logger.Log($"Resuming \"{video.Title}\" ({video.VideoId}) failed; playing the next video instead.", ex);
+                _log.Log($"Resuming \"{video.Title}\" ({video.VideoId}) failed; playing the next video instead.", ex);
                 SetResuming(false);
                 return await PlayNextInternalAsync(cancellationToken);
             }
@@ -964,7 +834,7 @@ namespace YouTubeVideoPlayer.Playback
             _resumeCheckPositionMs = position;
             if (_player.IsPlaying && previous > 0 && position > previous)
             {
-                Logger.Log($"\"{Current?.Title}\" plays on at {FormatTime(position)}.");
+                _log.Log($"\"{Current?.Title}\" plays on at {FormatTime(position)}.");
                 SetResuming(false);
             }
         }
@@ -988,13 +858,12 @@ namespace YouTubeVideoPlayer.Playback
         private void OnFailSafeTick()
         {
             // The player is stopped by design while it waits for a hold; only a hold that is never released is a problem.
-            if (_isWaitingForHold)
+            if (_holds.IsWaiting)
             {
-                var deadline = _hold?.Until is { } until ? until + MaxHoldOverrun : _waitingSince + MaxHoldWait;
-                if (_time.GetUtcNow() > deadline)
+                if (_holds.IsOverdue)
                 {
-                    Logger.Log("The hold on the next video was not released in time; playing the next video.");
-                    PlayNextAsync().FireAndForget("PlayNextAsync after an expired hold failed.");
+                    _log.Log("The hold on the next video was not released in time; playing the next video.");
+                    PlayNextAsync().FireAndForget(_log, "PlayNextAsync after an expired hold failed.");
                 }
 
                 return;
@@ -1002,7 +871,7 @@ namespace YouTubeVideoPlayer.Playback
 
             // While an operation is resolving the next video the player is idle by design, and the
             // operation has its own retry loop. Cancelling it here would only restart a slow load.
-            if (_playNextTask != null || _isPaused)
+            if (_operations.IsBusy || _isPaused)
             {
                 _failSafeTriggered = false;
                 return;
@@ -1083,25 +952,6 @@ namespace YouTubeVideoPlayer.Playback
             }, null);
         }
 
-        /// <summary>A hold handed out by <see cref="HoldNextVideo"/>; only the newest one counts.</summary>
-        private sealed class PlaybackHold : IPlaybackHold
-        {
-            private readonly PlaybackManager _owner;
-
-            public PlaybackHold(PlaybackManager owner, NowPlaying? video)
-            {
-                _owner = owner;
-                Video = video;
-            }
-
-            /// <summary>The video whose end is held.</summary>
-            public NowPlaying? Video { get; }
-
-            public DateTimeOffset? Until { get; set; }
-
-            public void Release() => _owner.ReleaseHold(this);
-        }
-
         /// <summary>Stops playback and the watchdogs. The <see cref="IMediaPlayer"/> is disposed by its owner.</summary>
         public void Dispose()
         {
@@ -1109,12 +959,13 @@ namespace YouTubeVideoPlayer.Playback
                 return;
 
             _disposed = true;
+            _holds.Close();
             _videoSource.SequenceChanged -= OnSequenceChanged;
             _prefetcher.Dispose();
 
             try
             {
-                _playNextCancellationTokenSource?.Cancel();
+                _operations.Cancel();
                 _bufferingTimeoutTimer.Dispose();
                 _failSafeTimer.Dispose();
                 _resumeCheckTimer.Dispose();
@@ -1122,7 +973,7 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured while disposing the playback manager.", ex);
+                _log.Log("Exception occured while disposing the playback manager.", ex);
             }
         }
     }

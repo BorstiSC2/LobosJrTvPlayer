@@ -38,6 +38,7 @@ namespace YouTubeVideoPlayer.Twitch
             Offline
         }
 
+        private readonly ILog _log;
         private readonly IChatChannel _chat;
         private readonly ITwitchStreamClient _streams;
         private readonly TimeProvider _time;
@@ -52,8 +53,9 @@ namespace YouTubeVideoPlayer.Twitch
         private bool _disposed;
 
         /// <param name="mainChannel">The main channel's login name (normalized, without <c>#</c>).</param>
-        public MainChannelWatcher(IChatChannel chat, ITwitchStreamClient streams, string mainChannel, TimeProvider? timeProvider = null)
+        public MainChannelWatcher(ILog log, IChatChannel chat, ITwitchStreamClient streams, string mainChannel, TimeProvider? timeProvider = null)
         {
+            _log = log;
             var context = SynchronizationContext.Current
                 ?? throw new InvalidOperationException("MainChannelWatcher must be created on the UI thread.");
 
@@ -62,7 +64,7 @@ namespace YouTubeVideoPlayer.Twitch
             MainChannel = mainChannel;
             _time = timeProvider ?? TimeProvider.System;
             _timer = new ContextTimer(context, CheckInterval, periodic: true,
-                () => CheckAsync().FireAndForget("Checking the main channel failed."), _time);
+                () => CheckAsync().FireAndForget(_log, "Checking the main channel failed."), _time);
         }
 
         public string MainChannel { get; }
@@ -76,9 +78,9 @@ namespace YouTubeVideoPlayer.Twitch
             if (_disposed)
                 return;
 
-            Logger.Log($"Watching whether #{MainChannel} goes live (every {CheckInterval.TotalMinutes:0} min).");
+            _log.Log($"Watching whether #{MainChannel} goes live (every {CheckInterval.TotalMinutes:0} min).");
             _timer.Start();
-            CheckAsync().FireAndForget("Checking the main channel failed.");
+            CheckAsync().FireAndForget(_log, "Checking the main channel failed.");
         }
 
         /// <summary>One check: asks Twitch, updates the state, posts a waiting alert. The timer calls it; tests call it themselves.</summary>
@@ -112,13 +114,13 @@ namespace YouTubeVideoPlayer.Twitch
             if (status.IsLive is not { } live)
             {
                 if (!_failing)
-                    Logger.Log($"Could not check whether #{MainChannel} is live: {status.Problem}. Trying again every minute.");
+                    _log.Log($"Could not check whether #{MainChannel} is live: {status.Problem}. Trying again every minute.");
                 _failing = true;
                 return;
             }
 
             if (_failing)
-                Logger.Log($"Checking whether #{MainChannel} is live works again.");
+                _log.Log($"Checking whether #{MainChannel} is live works again.");
             _failing = false;
 
             var now = _time.GetUtcNow();
@@ -127,13 +129,13 @@ namespace YouTubeVideoPlayer.Twitch
                 switch (_state)
                 {
                     case State.Unknown:
-                        Logger.Log($"#{MainChannel} is live already; no alert for a stream that was running before.");
+                        _log.Log($"#{MainChannel} is live already; no alert for a stream that was running before.");
                         break;
                     case State.Offline when _droppedAt is { } dropped && now - dropped < NewStreamAfter:
-                        Logger.Log($"#{MainChannel} is live again after a short break; the same stream, no new alert.");
+                        _log.Log($"#{MainChannel} is live again after a short break; the same stream, no new alert.");
                         break;
                     case State.Offline:
-                        Logger.Log($"#{MainChannel} went live.");
+                        _log.Log($"#{MainChannel} went live.");
                         _alertPending = true;
                         break;
                 }
@@ -144,12 +146,12 @@ namespace YouTubeVideoPlayer.Twitch
             {
                 if (_state == State.Live)
                 {
-                    Logger.Log($"#{MainChannel} went offline.");
+                    _log.Log($"#{MainChannel} went offline.");
                     _droppedAt = now;
                 }
                 else if (_state == State.Unknown)
                 {
-                    Logger.Log($"#{MainChannel} is offline.");
+                    _log.Log($"#{MainChannel} is offline.");
                 }
 
                 _state = State.Offline;
@@ -166,11 +168,11 @@ namespace YouTubeVideoPlayer.Twitch
             try
             {
                 await _chat.SendMessageAsync(Message);
-                Logger.Log($"Posted in the VOD chat that #{MainChannel} is live.");
+                _log.Log($"Posted in the VOD chat that #{MainChannel} is live.");
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not post in the VOD chat that #{MainChannel} is live.", ex);
+                _log.Log($"Could not post in the VOD chat that #{MainChannel} is live.", ex);
             }
         }
 

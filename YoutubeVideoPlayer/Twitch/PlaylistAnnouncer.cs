@@ -22,13 +22,15 @@ namespace YouTubeVideoPlayer.Twitch
         /// <summary>The name of the selection that combines every playlist.</summary>
         internal const string AllPlaylistsName = "All playlists";
 
+        private readonly ILog _log;
         private readonly IChatChannel _chat;
-        private readonly PlaylistManager _playlists;
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaylistPool _playlists;
+        private readonly INowPlayingInfo _playback;
         private string? _pendingTitle;
 
-        public PlaylistAnnouncer(IChatChannel chat, PlaylistManager playlists, IPlaybackControl playback)
+        public PlaylistAnnouncer(ILog log, IChatChannel chat, IPlaylistPool playlists, INowPlayingInfo playback)
         {
+            _log = log;
             _chat = chat;
             _playlists = playlists;
             _playback = playback;
@@ -53,12 +55,12 @@ namespace YouTubeVideoPlayer.Twitch
             if (!_chat.IsConnected)
                 return;
 
-            SendAsync(string.Format(MessageFormat, title)).FireAndForget("Announcing the new playlist failed.");
+            SendAsync(string.Format(MessageFormat, title)).FireAndForget(_log, "Announcing the new playlist failed.");
         }
 
         private async Task SendAsync(string message)
         {
-            Logger.Log($"Announcing in chat: {message}");
+            _log.Log($"Announcing in chat: {message}");
             await _chat.SendMessageAsync(message);
         }
 

@@ -26,7 +26,7 @@ public class ShuffleCommandTests
         IChatCommand[] commands =
         {
             new ShuffleStatusCommand(control, TimeSpan.FromSeconds(3)),
-            new ToggleShuffleCommand(control, TimeSpan.FromSeconds(3))
+            new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.FromSeconds(3))
         };
 
         Assert.Equal(new[] { "shufflestatus", "toggleshuffle" }, commands.Select(c => c.Name));
@@ -87,7 +87,7 @@ public class ShuffleCommandTests
             return after;
         });
 
-        var reply = await new ToggleShuffleCommand(control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle", moderator: true));
+        var reply = await new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle", moderator: true));
 
         control.Received(1).ToggleShuffle();
         Assert.Equal(expected, reply);
@@ -98,7 +98,7 @@ public class ShuffleCommandTests
     {
         var control = Control(true, title: null, canChange: false);
 
-        var reply = await new ToggleShuffleCommand(control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle"));
+        var reply = await new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle"));
 
         control.DidNotReceive().ToggleShuffle();
         Assert.Contains("always play in random order", reply);
@@ -111,7 +111,7 @@ public class ShuffleCommandTests
         var control = Control(true);
         control.ToggleShuffle().Throws(new IOException("disk full"));
 
-        var reply = await new ToggleShuffleCommand(control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle"));
+        var reply = await new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle"));
 
         Assert.Equal("The shuffle setting could not be changed.", reply);
     }
@@ -122,9 +122,9 @@ public class ShuffleCommandTests
         var chat = Chat.Channel(out var sent);
         var control = Control(true);
         control.ToggleShuffle().Returns(false);
-        using var manager = new ChatCommandManager(
+        using var manager = new ChatCommandManager(TestLog.Null, 
             chat,
-            new IChatCommand[] { new ShuffleStatusCommand(control, TimeSpan.Zero), new ToggleShuffleCommand(control, TimeSpan.Zero) },
+            new IChatCommand[] { new ShuffleStatusCommand(control, TimeSpan.Zero), new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero) },
             new[] { "friend" },
             new FakeTimeProvider());
 

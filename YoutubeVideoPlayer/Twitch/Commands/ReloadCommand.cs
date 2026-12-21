@@ -10,9 +10,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class ReloadCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaybackTransport _playback;
 
-        public ReloadCommand(IPlaybackControl playback, TimeSpan cooldown)
+        public ReloadCommand(IPlaybackTransport playback, TimeSpan cooldown)
         {
             _playback = playback;
             Cooldown = cooldown;

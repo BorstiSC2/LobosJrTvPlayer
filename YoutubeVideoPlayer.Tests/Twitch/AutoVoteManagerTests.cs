@@ -35,9 +35,9 @@ public class AutoVoteManagerTests
             YouTube.GetVideoAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => TitleAsync(call.ArgAt<string>(0), call.ArgAt<CancellationToken>(1)));
 
-            Votes = new SkipVoteManager(
+            Votes = new SkipVoteManager(TestLog.Null, 
                 Chat, Playback, Videos, YouTube, voteDuration ?? TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time, new Random(1));
-            AutoVote = new AutoVoteManager(Chat, Playback, Votes, Time, leadTime, isOtherVoteRunning, autoVoteDuration);
+            AutoVote = new AutoVoteManager(TestLog.Null, Chat, Playback, Votes, Time, leadTime, isOtherVoteRunning, autoVoteDuration);
         }
 
         public FakeTimeProvider Time { get; } = new();
@@ -157,7 +157,7 @@ public class AutoVoteManagerTests
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new AutoVoteManager(
+            Assert.Throws<InvalidOperationException>(() => new AutoVoteManager(TestLog.Null, 
                 Substitute.For<IChatChannel>(), Substitute.For<IPlaybackControl>(), null!));
         }
         finally
@@ -204,7 +204,7 @@ public class AutoVoteManagerTests
         setup.Remaining(TimeSpan.FromMinutes(5));
         setup.AutoVote.Enabled = true;
         await Async.WaitUntilAsync(() => setup.Votes.IsRunning && setup.Sent.Count > 0);
-        setup.Votes.Vote(Chat.Command("!vote 2", user: "anna"));
+        setup.Votes.Vote(ChatUser.From(Chat.Command("!vote 2", user: "anna")), 2);
 
         // Posting the options, then the countdown (one second at a time like a real clock).
         for (var i = 0; i < 40 && setup.Votes.IsRunning; i++)
@@ -299,7 +299,7 @@ public class AutoVoteManagerTests
         var start = setup.Time.GetUtcNow();
         Assert.Equal(start + TimeSpan.FromSeconds(6) + TimeSpan.FromMinutes(2), setup.Hold.Until);
 
-        setup.Votes.Vote(Chat.Command("!vote 3", user: "anna"));
+        setup.Votes.Vote(ChatUser.From(Chat.Command("!vote 3", user: "anna")), 3);
         await setup.RunVoteToTheEndAsync();
 
         Assert.Equal("c", setup.QueuedVideo());
@@ -424,7 +424,7 @@ public class AutoVoteManagerTests
     {
         using var setup = new Setup(voteDuration: TimeSpan.FromSeconds(15));
         setup.Remaining(TimeSpan.FromMinutes(4));
-        await setup.Votes.StartAsync(Chat.Command("!skipvote", user: "mod", moderator: true)); // manual vote
+        await setup.Votes.StartAsync("mod"); // manual vote
         setup.AutoVote.Enabled = true;
 
         await setup.TickAsync();

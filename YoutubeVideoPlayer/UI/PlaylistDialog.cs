@@ -12,7 +12,7 @@ namespace YouTubeVideoPlayer.UI
 {
     /// <summary>
     /// Lists the playlists and lets the user play, add, rename, remove and update them. Below the list, the automatic
-    /// swap to the next playlist is switched on and off and its interval is set (in days and hours).
+    /// swap to the next playlist is switched on and off and its interval is set (in days and hours; <see cref="AutoSwapPanel"/>).
     /// </summary>
     public sealed class PlaylistDialog : Form
     {
@@ -27,7 +27,8 @@ namespace YouTubeVideoPlayer.UI
         private static readonly Color BorderColor = Color.FromArgb(208, 208, 208);
         private static readonly Color AccentColor = Color.SeaGreen;
 
-        private readonly PlaylistManager _playlists;
+        private readonly ILog _log;
+        private readonly IPlaylistManager _playlists;
         private readonly ListView _listView;
         private readonly Label _statusLabel;
         private readonly Button _playButton;
@@ -36,20 +37,15 @@ namespace YouTubeVideoPlayer.UI
         private readonly Button _removeButton;
         private readonly Button _updateButton;
         private readonly Button _updateAllButton;
-        private readonly ToggleSwitch _autoSwapSwitch;
-        private readonly ToggleSwitch _randomSwapSwitch;
-        private readonly NumericUpDown _swapDays;
-        private readonly NumericUpDown _swapHours;
-        private readonly Label _swapInfoLabel;
-        // Set while the swap controls are filled from the saved setting, which must not be taken for an edit.
-        private bool _updatingSwap;
+        private readonly AutoSwapPanel _autoSwap;
         // Playlists that an update (of several) has not finished yet; they all show the loading symbol from the start.
         private readonly HashSet<string> _pending = new();
         private bool _refreshing;
         private bool _busy;
 
-        public PlaylistDialog(PlaylistManager playlists)
+        public PlaylistDialog(ILog log, IPlaylistManager playlists)
         {
+            _log = log;
             _playlists = playlists;
 
             Text = "Playlists";
@@ -130,63 +126,15 @@ namespace YouTubeVideoPlayer.UI
             UpdateStatusHeight();
             _statusLabel.FontChanged += (_, __) => UpdateStatusHeight();
 
-            // The automatic swap, below the list (the button column stays to the right of both):
-            // [switch] Swap playlists automatically every [7] days [0] hours
-            // [switch] Pick the next playlist at random
-            // and a line that says when and to which playlist.
-            _autoSwapSwitch = new ToggleSwitch
-            {
-                Name = "autoSwap",
-                Text = "Swap playlists automatically every",
-                Anchor = AnchorStyles.Left, // centered in the row of the flow panel
-                Margin = new Padding(0, 0, 6, 0)
-            };
-            _swapDays = NewNumberBox(AutoSwapSettings.MaxIntervalHours / 24);
-            _swapHours = NewNumberBox(23);
-            var swapRow = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Margin = Padding.Empty
-            };
-            swapRow.Controls.AddRange(new Control[] { _autoSwapSwitch, _swapDays, NewInlineLabel("days"), _swapHours, NewInlineLabel("hours") });
-
-            // Also what !skipplaylist goes by, so it is not tied to the automatic swap being on.
-            _randomSwapSwitch = new ToggleSwitch
-            {
-                Name = "randomSwap",
-                Text = "Pick the next playlist at random",
-                Margin = new Padding(0, 6, 0, 0)
-            };
-
-            _swapInfoLabel = new Label
-            {
-                Name = "autoSwapInfo",
-                AutoSize = true,
-                ForeColor = SystemColors.GrayText,
-                Margin = new Padding(0, 4, 0, 0)
-            };
-            var swapPanel = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Bottom,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(0, 10, 0, 0)
-            };
-            swapPanel.Controls.Add(swapRow);
-            swapPanel.Controls.Add(_randomSwapSwitch);
-            swapPanel.Controls.Add(_swapInfoLabel);
-            // A long line wraps instead of being cut off.
-            swapPanel.SizeChanged += (_, __) => _swapInfoLabel.MaximumSize = new Size(Math.Max(100, swapPanel.ClientSize.Width), 0);
+            // The automatic swap, below the list (the button column stays to the right of both). Saving it also works while
+            // an action runs, so it is not tied to _busy.
+            _autoSwap = new AutoSwapPanel(_playlists);
+            _autoSwap.SaveFailed += (_, ex) => ReportError(ex);
 
             // Docked from the last one added: the status line at the bottom, the buttons to the right, the swap below the list.
             var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 16, 16, 8) };
             content.Controls.Add(_listView);
-            content.Controls.Add(swapPanel);
+            content.Controls.Add(_autoSwap);
             content.Controls.Add(buttonPanel);
             content.Controls.Add(_statusLabel);
             Controls.Add(content);
@@ -194,10 +142,6 @@ namespace YouTubeVideoPlayer.UI
 
             _listView.SelectedIndexChanged += (_, __) => UpdateButtons();
             _listView.ItemChecked += OnItemChecked;
-            _autoSwapSwitch.CheckedChanged += (_, __) => ApplyAutoSwap();
-            _swapDays.ValueChanged += (_, __) => ApplyAutoSwap();
-            _swapHours.ValueChanged += (_, __) => ApplyAutoSwap();
-            _randomSwapSwitch.CheckedChanged += (_, __) => ApplyRandomSwap();
             // No double-click handler on purpose: the ListView itself toggles the check box ("random order")
             // on a double-click, and playing a playlist is what the highlighted button and Enter are for.
             KeyDown += OnKeyDown;
@@ -206,20 +150,19 @@ namespace YouTubeVideoPlayer.UI
             Load += (_, __) =>
             {
                 RefreshList();
-                SizeNumberBoxes();
+                _autoSwap.SizeNumberBoxes();
                 EnsureButtonsFit(buttonPanel, content);
             };
-            FontChanged += (_, __) => SizeNumberBoxes();
+            FontChanged += (_, __) => _autoSwap.SizeNumberBoxes();
 
             _playlists.PlaylistsChanged += OnPlaylistsChanged;
             _playlists.PoolChanged += OnPlaylistsChanged;
-            _playlists.AutoSwapChanged += OnAutoSwapChanged;
             FormClosed += (_, __) =>
             {
                 _listView.SmallImageList?.Dispose();
                 _playlists.PlaylistsChanged -= OnPlaylistsChanged;
                 _playlists.PoolChanged -= OnPlaylistsChanged;
-                _playlists.AutoSwapChanged -= OnAutoSwapChanged;
+                _autoSwap.Detach();
             };
 
             RefreshList();
@@ -295,34 +238,6 @@ namespace YouTubeVideoPlayer.UI
             Apply();
         }
 
-        /// <summary>A number box for the swap interval, sized for its largest value by <see cref="SizeNumberBoxes"/>.</summary>
-        private static NumericUpDown NewNumberBox(int maximum) => new()
-        {
-            Minimum = 0,
-            Maximum = maximum,
-            TextAlign = HorizontalAlignment.Right,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 0, 4, 0)
-        };
-
-        private static Label NewInlineLabel(string text) => new()
-        {
-            Text = text,
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 0, 12, 0)
-        };
-
-        /// <summary>The number boxes are as wide as their largest value needs in the current font, plus the arrows.</summary>
-        private void SizeNumberBoxes()
-        {
-            foreach (var box in new[] { _swapDays, _swapHours })
-            {
-                var digits = new string('0', box.Maximum.ToString().Length + 1);
-                box.Width = TextRenderer.MeasureText(digits, box.Font).Width + SystemInformation.VerticalScrollBarWidth + 8;
-            }
-        }
-
         /// <summary>A list view that paints without flicker (important with the Explorer theme and taller rows).</summary>
         private sealed class BufferedListView : ListView
         {
@@ -363,12 +278,6 @@ namespace YouTubeVideoPlayer.UI
                 RefreshList();
         }
 
-        private void OnAutoSwapChanged(object? sender, EventArgs e)
-        {
-            if (!IsDisposed)
-                UpdateAutoSwapControls();
-        }
-
         /// <summary>
         /// The tag of the selected row: <see cref="AllPlaylistsTag"/>, a playlist key, or <c>null</c> if nothing is selected.
         /// </summary>
@@ -403,7 +312,7 @@ namespace YouTubeVideoPlayer.UI
             }
 
             UpdateButtons();
-            UpdateAutoSwapControls(); // the number of playlists and the next playlist may have changed
+            _autoSwap.ShowSaved(); // the number of playlists and the next playlist may have changed
         }
 
         private void FillList()
@@ -562,121 +471,13 @@ namespace YouTubeVideoPlayer.UI
 
         private void ReportError(Exception ex)
         {
-            Logger.Log("Playlist dialog action failed.", ex);
+            _log.Log("Playlist dialog action failed.", ex);
             if (IsDisposed)
                 return;
 
             SetStatus(ex.Message, isError: true);
             MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-
-        #region Automatic swap
-
-        /// <summary>
-        /// The switch or the interval was changed: save it (which starts the interval over). Saving is quick and touches
-        /// nothing an action in progress uses, so this also works while an update runs.
-        /// </summary>
-        private void ApplyAutoSwap()
-        {
-            if (_updatingSwap || IsDisposed)
-                return;
-
-            // An hour is the shortest interval; setting it applies it through ValueChanged.
-            if (_swapDays.Value == 0 && _swapHours.Value == 0)
-            {
-                _swapHours.Value = 1;
-                return;
-            }
-
-            var interval = TimeSpan.FromDays((double)_swapDays.Value) + TimeSpan.FromHours((double)_swapHours.Value);
-            try
-            {
-                _playlists.SetAutoSwap(_autoSwapSwitch.Checked, interval);
-            }
-            catch (Exception ex)
-            {
-                UpdateAutoSwapControls(); // show the setting that is really saved
-                ReportError(ex);
-            }
-        }
-
-        /// <summary>The random switch was clicked: save it (it does not start the interval over).</summary>
-        private void ApplyRandomSwap()
-        {
-            if (_updatingSwap || IsDisposed)
-                return;
-
-            try
-            {
-                _playlists.SetRandomSwapOrder(_randomSwapSwitch.Checked);
-            }
-            catch (Exception ex)
-            {
-                UpdateAutoSwapControls();
-                ReportError(ex);
-            }
-        }
-
-        /// <summary>Shows the saved setting; the switches can only be used with two playlists or more.</summary>
-        private void UpdateAutoSwapControls()
-        {
-            _updatingSwap = true;
-            try
-            {
-                var available = _playlists.CanAutoSwap;
-                _autoSwapSwitch.Enabled = available;
-                _swapDays.Enabled = available;
-                _swapHours.Enabled = available;
-                _randomSwapSwitch.Enabled = available;
-
-                if (_autoSwapSwitch.Checked != _playlists.AutoSwapEnabled)
-                    _autoSwapSwitch.Checked = _playlists.AutoSwapEnabled;
-                if (_randomSwapSwitch.Checked != _playlists.RandomSwapOrder)
-                    _randomSwapSwitch.Checked = _playlists.RandomSwapOrder;
-
-                // Only set when different, so a number that is being typed is not replaced by a refresh.
-                var interval = _playlists.AutoSwapInterval;
-                var days = (decimal)(int)interval.TotalDays;
-                var hours = (decimal)interval.Hours;
-                if (_swapDays.Value != days)
-                    _swapDays.Value = days;
-                if (_swapHours.Value != hours)
-                    _swapHours.Value = hours;
-            }
-            finally
-            {
-                _updatingSwap = false;
-            }
-
-            var (text, isWarning) = DescribeAutoSwap();
-            _swapInfoLabel.Text = text;
-            _swapInfoLabel.ForeColor = isWarning ? Color.Firebrick : SystemColors.GrayText;
-        }
-
-        /// <summary>The line below the switch: when and to which playlist the next swap goes.</summary>
-        private (string Text, bool IsWarning) DescribeAutoSwap()
-        {
-            if (!_playlists.CanAutoSwap)
-                return ("Add a second playlist to swap playlists automatically.", false);
-
-            if (!_playlists.AutoSwapEnabled)
-                return ("Off: the playlist only changes when you switch it.", false);
-
-            // A random pick is only made at the swap; until then the line can only say that it will be one.
-            var candidates = _playlists.GetSwapCandidates();
-            if (candidates.Count == 0)
-                return ("No other playlist can be played right now, so the playlist is not swapped.", true);
-
-            var next = _playlists.RandomSwapOrder && candidates.Count > 1 ? "a random playlist" : $"\"{candidates[0].Title}\"";
-            var since = _playlists.LastSwapUtc is { } last ? $" (counted from the last change, {last.LocalDateTime:g})" : string.Empty;
-            if (_playlists.IsSwapDue)
-                return ($"Swap due: {next} follows the current video{since}.", false);
-
-            var due = _playlists.NextSwapUtc!.Value.LocalDateTime;
-            return ($"Next: {next} on {due:g}, after the video that is playing then{since}.", false);
-        }
-
-        #endregion
 
         private async Task PlaySelectedAsync()
         {
@@ -698,7 +499,7 @@ namespace YouTubeVideoPlayer.UI
         {
             string title;
             string url;
-            using (var dialog = new AddPlaylistDialog(_playlists))
+            using (var dialog = new AddPlaylistDialog(_log, _playlists))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                     return;
@@ -778,36 +579,25 @@ namespace YouTubeVideoPlayer.UI
         /// </summary>
         private async Task UpdatePlaylistsAsync(IReadOnlyList<PlaylistInfo> playlists)
         {
-            var results = new List<PlaylistUpdateResult>();
-            var failures = new List<string>();
-
             foreach (var playlist in playlists)
                 _pending.Add(playlist.Key);
             RefreshList();
 
+            PlaylistBatchUpdateResult result;
             try
             {
-                for (var i = 0; i < playlists.Count; i++)
-                {
-                    var playlist = playlists[i];
-                    if (!_playlists.Contains(playlist.Key))
-                        continue;
-
-                    SetStatus($"Updating {i + 1}/{playlists.Count}: \"{playlist.Title}\"...", isError: false);
-                    try
+                result = await PlaylistBatchUpdater.UpdateAsync(
+                    _log,
+                    _playlists,
+                    playlists,
+                    starting: (number, playlist) =>
+                        SetStatus($"Updating {number}/{playlists.Count}: \"{playlist.Title}\"...", isError: false),
+                    finished: playlist =>
                     {
-                        results.Add(await _playlists.UpdateAsync(playlist.Key));
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"Updating playlist '{playlist.Title}' failed.", ex);
-                        failures.Add($"{playlist.Title}: {ex.Message}");
-                    }
-
-                    _pending.Remove(playlist.Key);
-                    if (!IsDisposed)
-                        RefreshList();
-                }
+                        _pending.Remove(playlist.Key);
+                        if (!IsDisposed)
+                            RefreshList();
+                    });
             }
             finally
             {
@@ -816,19 +606,18 @@ namespace YouTubeVideoPlayer.UI
                     RefreshList();
             }
 
-            var summary = $"Updated {results.Count} playlist(s): +{results.Sum(r => r.Added)} / −{results.Sum(r => r.Removed)} videos.";
-            if (failures.Count == 0)
+            if (result.Failures.Count == 0)
             {
-                SetStatus(summary, isError: false);
+                SetStatus(result.Summary, isError: false);
                 return;
             }
 
-            SetStatus($"{summary} {failures.Count} failed.", isError: true);
+            SetStatus($"{result.Summary} {result.Failures.Count} failed.", isError: true);
             if (!IsDisposed)
             {
                 MessageBox.Show(
                     this,
-                    "These playlists could not be updated; their previous video lists are still used:\n\n" + string.Join("\n", failures),
+                    "These playlists could not be updated; their previous video lists are still used:\n\n" + string.Join("\n", result.Failures),
                     Text,
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);

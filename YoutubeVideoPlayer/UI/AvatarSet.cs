@@ -63,12 +63,12 @@ namespace YouTubeVideoPlayer.UI
         public static AvatarSet None { get; } = new(Array.Empty<AnimatedAvatar>(), null, null, null, null, new Random());
 
         /// <param name="directory">The folder with the pictures; <see cref="FolderName"/> next to the executable by default.</param>
-        public static AvatarSet Load(string? directory = null, Random? random = null)
+        public static AvatarSet Load(ILog log, string? directory = null, Random? random = null)
         {
             directory ??= Path.Combine(AppContext.BaseDirectory, FolderName);
             if (!Directory.Exists(directory))
             {
-                Logger.Log($"No {FolderName} folder found; the overlays show their icons.");
+                log.Log($"No {FolderName} folder found; the overlays show their icons.");
                 return None;
             }
 
@@ -85,7 +85,7 @@ namespace YouTubeVideoPlayer.UI
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log($"Could not read {FolderName}/{file}; its overlay shows the icon instead.", ex);
+                    log.Log($"Could not read {FolderName}/{file}; its overlay shows the icon instead.", ex);
                     return null;
                 }
             }

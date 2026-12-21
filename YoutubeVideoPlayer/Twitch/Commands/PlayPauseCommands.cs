@@ -11,10 +11,12 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class PlayCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly ILog _log;
+        private readonly IPlaybackTransport _playback;
 
-        public PlayCommand(IPlaybackControl playback, TimeSpan cooldown)
+        public PlayCommand(ILog log, IPlaybackTransport playback, TimeSpan cooldown)
         {
+            _log = log;
             _playback = playback;
             Cooldown = cooldown;
         }
@@ -37,7 +39,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
             if (_playback.IsStandby)
             {
                 // Starting the video can take a moment, so reply right away instead of awaiting it.
-                _playback.PlayNextAsync().FireAndForget("Starting playback via !play failed.");
+                _playback.PlayNextAsync().FireAndForget(_log, "Starting playback via !play failed.");
                 reply = $"Playback started (requested by {context.DisplayName}).";
             }
             else if (_playback.IsWaitingForHold)
@@ -65,9 +67,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!pause</c> (moderators, broadcaster and privileged users): pauses the current video (<c>!play</c> continues it).</summary>
     public sealed class PauseCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly IPlaybackTransport _playback;
 
-        public PauseCommand(IPlaybackControl playback, TimeSpan cooldown)
+        public PauseCommand(IPlaybackTransport playback, TimeSpan cooldown)
         {
             _playback = playback;
             Cooldown = cooldown;
@@ -113,7 +115,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     internal static class PlayPauseTexts
     {
         /// <summary>The title of the current video with a leading space, or nothing if it is not known.</summary>
-        public static string Title(IPlaybackControl playback)
+        public static string Title(INowPlayingInfo playback)
         {
             var title = playback.Current?.Title;
             return string.IsNullOrWhiteSpace(title) ? string.Empty : $" \"{title}\"";

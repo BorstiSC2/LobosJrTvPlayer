@@ -2,6 +2,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using YouTubeVideoPlayer.Playlists;
 using YouTubeVideoPlayer.Tests.TestSupport;
+using YouTubeVideoPlayer.YouTube;
 using static YouTubeVideoPlayer.Tests.TestSupport.PlaylistSetup;
 
 namespace YouTubeVideoPlayer.Tests.Playlists;
@@ -331,14 +332,14 @@ public class PlaylistManagerTests
     [InlineData("hello world")]
     public void TryParsePlaylistId_RejectsNonPlaylistInput(string? input)
     {
-        Assert.Null(PlaylistManager.TryParsePlaylistId(input));
+        Assert.Null(YouTubeLinks.TryParsePlaylistId(input));
     }
 
     [Fact]
     public void TryParsePlaylistId_AcceptsPlaylistAndWatchLinks()
     {
-        Assert.Equal(IdA, PlaylistManager.TryParsePlaylistId("  " + Url(IdA) + "  ")!.Value.Value);
-        Assert.Equal(IdA, PlaylistManager.TryParsePlaylistId($"https://youtube.com/watch?v=abcdefghijk&list={IdA}")!.Value.Value);
+        Assert.Equal(IdA, YouTubeLinks.TryParsePlaylistId("  " + Url(IdA) + "  "));
+        Assert.Equal(IdA, YouTubeLinks.TryParsePlaylistId($"https://youtube.com/watch?v=abcdefghijk&list={IdA}"));
     }
 
     [Fact]

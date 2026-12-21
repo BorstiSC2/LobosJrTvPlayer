@@ -48,10 +48,12 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     {
         internal const string NoOtherPlaylist = "There is no other playlist to switch to.";
 
+        private readonly ILog _log;
         private readonly IPlaylistSwitch _switch;
 
-        public SkipPlaylistCommand(IPlaylistSwitch playlistSwitch, TimeSpan cooldown)
+        public SkipPlaylistCommand(ILog log, IPlaylistSwitch playlistSwitch, TimeSpan cooldown)
         {
+            _log = log;
             _switch = playlistSwitch;
             Cooldown = cooldown;
         }
@@ -79,12 +81,12 @@ namespace YouTubeVideoPlayer.Twitch.Commands
                 if (title == null)
                     return NoOtherPlaylist;
 
-                Logger.Log($"Switched to playlist \"{title}\" for {context.Username} (!skipplaylist).");
+                _log.Log($"Switched to playlist \"{title}\" for {context.Username} (!skipplaylist).");
                 return null;
             }
             catch (Exception ex)
             {
-                Logger.Log("Switching to the next playlist via chat failed.", ex);
+                _log.Log("Switching to the next playlist via chat failed.", ex);
                 return "The playlist could not be changed.";
             }
         }
@@ -123,10 +125,13 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class TogglePlaylistShuffleCommand : IChatCommand
     {
+        private readonly ILog _log;
+
         private readonly IPlaylistSwitch _switch;
 
-        public TogglePlaylistShuffleCommand(IPlaylistSwitch playlistSwitch, TimeSpan cooldown)
+        public TogglePlaylistShuffleCommand(ILog log, IPlaylistSwitch playlistSwitch, TimeSpan cooldown)
         {
+            _log = log;
             _switch = playlistSwitch;
             Cooldown = cooldown;
         }
@@ -149,7 +154,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
             }
             catch (Exception ex)
             {
-                Logger.Log("Toggling the playlist order via chat failed.", ex);
+                _log.Log("Toggling the playlist order via chat failed.", ex);
                 return Task.FromResult<string?>("The playlist order could not be changed.");
             }
 

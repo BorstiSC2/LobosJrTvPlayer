@@ -69,7 +69,7 @@ public class TokenCommandTests
     {
         using var dir = new TempDirectory();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
-        var store = new TwitchTokenStore(dir.Path);
+        var store = new TwitchTokenStore(TestLog.Null, dir.Path);
         store.Save(new TwitchToken
         {
             AccessToken = "secret-access",
@@ -81,7 +81,7 @@ public class TokenCommandTests
         var auth = Substitute.For<ITwitchAuthClient>();
         auth.ValidateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new TokenValidation("lobosbot", "4711", TimeSpan.FromHours(3), Array.Empty<string>()));
-        using var manager = new TwitchTokenManager(auth, store, timeProvider: time);
+        using var manager = new TwitchTokenManager(TestLog.Null, auth, store, timeProvider: time);
         Assert.Null(manager.RemainingValidity);
 
         await manager.InitializeAsync();
@@ -97,7 +97,7 @@ public class TokenCommandTests
     public void OnlyModeratorsBroadcasterAndPrivilegedUsersCanUseIt_ThroughTheCommandManager() => UiContext.Run(async () =>
     {
         var chat = Chat.Channel(out var sent);
-        using var manager = new ChatCommandManager(
+        using var manager = new ChatCommandManager(TestLog.Null, 
             chat,
             new IChatCommand[] { new TokenCommand(Lifetime(TimeSpan.FromHours(2)), TimeSpan.Zero) },
             new[] { "friend" },

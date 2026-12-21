@@ -76,7 +76,7 @@ public class JsonFileTests
         var path = dir.File("broken.json");
         File.WriteAllText(path, "{ not json");
 
-        Assert.Null(JsonFile.ReadOrQuarantine<Sample>(path, "it will be recreated."));
+        Assert.Null(JsonFile.ReadOrQuarantine<Sample>(TestLog.Null, path, "it will be recreated."));
 
         Assert.False(File.Exists(path));
         Assert.Single(Directory.GetFiles(dir.Path, "broken.json.corrupt-*"));
@@ -89,8 +89,8 @@ public class JsonFileTests
         var path = dir.File("data.json");
         JsonFile.WriteAtomic(path, new Sample { Name = "ok" });
 
-        Assert.Equal("ok", JsonFile.ReadOrQuarantine<Sample>(path, "x")!.Name);
-        Assert.Null(JsonFile.ReadOrQuarantine<Sample>(dir.File("missing.json"), "x"));
+        Assert.Equal("ok", JsonFile.ReadOrQuarantine<Sample>(TestLog.Null, path, "x")!.Name);
+        Assert.Null(JsonFile.ReadOrQuarantine<Sample>(TestLog.Null, dir.File("missing.json"), "x"));
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public class JsonFileTests
 
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            Assert.Throws<IOException>(() => JsonFile.ReadOrQuarantine<Sample>(path, "x"));
+            Assert.Throws<IOException>(() => JsonFile.ReadOrQuarantine<Sample>(TestLog.Null, path, "x"));
         }
 
         Assert.Equal("keep", JsonFile.Read<Sample>(path)!.Name);
@@ -151,7 +151,7 @@ public class JsonFileTests
         var path = dir.File("broken.json");
         File.WriteAllText(path, "{ not json");
 
-        JsonFile.QuarantineCorruptFile(path);
+        JsonFile.QuarantineCorruptFile(TestLog.Null, path);
 
         Assert.False(File.Exists(path));
         var quarantined = Assert.Single(Directory.GetFiles(dir.Path));
@@ -164,7 +164,7 @@ public class JsonFileTests
     {
         using var dir = new TempDirectory();
 
-        JsonFile.QuarantineCorruptFile(dir.File("missing.json"));
+        JsonFile.QuarantineCorruptFile(TestLog.Null, dir.File("missing.json"));
 
         Assert.Empty(Directory.GetFiles(dir.Path));
     }

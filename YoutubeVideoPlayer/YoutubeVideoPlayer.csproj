@@ -8,15 +8,16 @@
 	<AssemblyName>YouTubeVideoPlayer</AssemblyName>
 	<RootNamespace>YouTubeVideoPlayer</RootNamespace>
 	<Platforms>AnyCPU;x64</Platforms>
-	<AssemblyVersion>2.3.0</AssemblyVersion>
-	<FileVersion>2.3.0</FileVersion>
-	<InformationalVersion>2.1.0</InformationalVersion>
+	<AssemblyVersion>2.4.1</AssemblyVersion>
+	<FileVersion>2.4.1</FileVersion>
+	<InformationalVersion>2.4.1</InformationalVersion>
 	<ApplicationIcon>LobosJrTvTwitchIcon.ico</ApplicationIcon>
 	<!-- Declares Windows 8 to 11: needed for the layered child window of the "now playing" card. -->
 	<ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
+	<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
 	<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 	<PackageReference Include="LibVLCSharp" Version="3.10.1" />
 	<PackageReference Include="LibVLCSharp.WinForms" Version="3.10.1" />

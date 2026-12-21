@@ -8,7 +8,8 @@ namespace YouTubeVideoPlayer.Infrastructure
         /// <summary>
         /// Runs a task without awaiting it, logging any exception instead of losing it.
         /// </summary>
-        public static async void FireAndForget(this Task task, string context)
+        /// <param name="log">Where a failure is logged.</param>
+        public static async void FireAndForget(this Task task, ILog log, string context)
         {
             try
             {
@@ -20,7 +21,7 @@ namespace YouTubeVideoPlayer.Infrastructure
             }
             catch (Exception ex)
             {
-                Logger.Log(context, ex);
+                log.Log(context, ex);
             }
         }
     }

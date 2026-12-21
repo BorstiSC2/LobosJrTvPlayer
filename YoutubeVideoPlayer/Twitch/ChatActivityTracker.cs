@@ -66,7 +66,7 @@ namespace YouTubeVideoPlayer.Twitch
 
         private void OnMessageReceived(object? sender, ChatMessageInfo message)
         {
-            var key = string.IsNullOrEmpty(message.UserId) ? message.Username : message.UserId;
+            var key = ChatUser.KeyOf(message.UserId, message.Username);
             if (string.IsNullOrEmpty(key))
                 return;
 

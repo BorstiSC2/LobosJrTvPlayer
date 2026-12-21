@@ -33,7 +33,7 @@ namespace YouTubeVideoPlayer.Infrastructure
         /// so that exception is thrown and the file stays where it is.
         /// </summary>
         /// <param name="consequence">What happens next, for the log (e.g. "it will be recreated.").</param>
-        public static T? ReadOrQuarantine<T>(string path, string consequence) where T : class
+        public static T? ReadOrQuarantine<T>(ILog log, string path, string consequence) where T : class
         {
             try
             {
@@ -41,8 +41,8 @@ namespace YouTubeVideoPlayer.Infrastructure
             }
             catch (JsonException ex)
             {
-                Logger.Log($"Could not parse '{path}'. The file was renamed; {consequence}", ex);
-                QuarantineCorruptFile(path);
+                log.Log($"Could not parse '{path}'. The file was renamed; {consequence}", ex);
+                QuarantineCorruptFile(log, path);
                 return null;
             }
         }
@@ -91,7 +91,7 @@ namespace YouTubeVideoPlayer.Infrastructure
         /// <summary>
         /// Renames a file that could not be parsed so it is preserved for inspection instead of being overwritten.
         /// </summary>
-        public static void QuarantineCorruptFile(string path)
+        public static void QuarantineCorruptFile(ILog log, string path)
         {
             try
             {
@@ -100,7 +100,7 @@ namespace YouTubeVideoPlayer.Infrastructure
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not quarantine corrupt file '{path}'.", ex);
+                log.Log($"Could not quarantine corrupt file '{path}'.", ex);
             }
         }
     }

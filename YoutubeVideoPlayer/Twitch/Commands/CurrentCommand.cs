@@ -11,11 +11,11 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class CurrentCommand : IChatCommand
     {
-        private readonly IPlaybackControl _playback;
+        private readonly INowPlayingInfo _playback;
         private readonly Action? _showOnStream;
 
         /// <param name="showOnStream">Shows the video on stream too (the "now playing" card); called with every answer about a video.</param>
-        public CurrentCommand(IPlaybackControl playback, TimeSpan cooldown, Action? showOnStream = null)
+        public CurrentCommand(INowPlayingInfo playback, TimeSpan cooldown, Action? showOnStream = null)
         {
             _playback = playback;
             Cooldown = cooldown;
@@ -38,7 +38,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
                 return Task.FromResult<string?>("Nothing is playing right now.");
 
             var title = string.IsNullOrWhiteSpace(current.Title) ? "The current video" : $"\"{current.Title}\"";
-            var url = YouTubeService.ToUrl(current.VideoId);
+            var url = YouTubeLinks.Video(current.VideoId);
             _showOnStream?.Invoke();
 
             return Task.FromResult<string?>($"Now playing: {title} – {DescribePosition()} – {url}");

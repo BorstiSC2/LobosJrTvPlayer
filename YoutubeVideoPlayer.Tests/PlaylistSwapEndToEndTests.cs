@@ -39,21 +39,21 @@ public class PlaylistSwapEndToEndTests
         player.IsPlaying.Returns(true);
         player.LengthMs.Returns((long)VideoLength.TotalMilliseconds);
         player.TimeMs.Returns(_ => (long)(time.GetUtcNow() - videoStart).TotalMilliseconds + ++reads);
-        player.When(p => p.Play(Arg.Any<string>(), Arg.Any<string?>())).Do(_ => videoStart = time.GetUtcNow());
+        player.When(p => p.Play(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<TimeSpan>(), Arg.Any<string?>())).Do(_ => videoStart = time.GetUtcNow());
         List<string> Played() => player.ReceivedCalls()
             .Where(c => c.GetMethodInfo().Name == nameof(IMediaPlayer.Play))
             .Select(c => ((string)c.GetArguments()[0]!).Replace(".video", ""))
             .ToList();
 
         var manager = playlists.Create(time);
-        using var playback = new PlaybackManager(playlists.YouTube, manager, player, time);
+        using var playback = new PlaybackManager(TestLog.Null, playlists.YouTube, manager, player, time);
         var chat = Chat.Channel(out var sent);
-        using var votes = new SkipVoteManager(
+        using var votes = new SkipVoteManager(TestLog.Null, 
             chat, playback, manager, playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, time, new Random(1));
-        using var autoVote = new AutoVoteManager(chat, playback, votes, time);
-        using var announcer = new PlaylistAnnouncer(chat, manager, playback);
-        using var coordinator = new AppCoordinator(playback, manager, null);
-        using var scheduler = new PlaylistSwapScheduler(manager, playback, () => votes.IsRunning, time, autoVote.LeadTime);
+        using var autoVote = new AutoVoteManager(TestLog.Null, chat, playback, votes, time);
+        using var announcer = new PlaylistAnnouncer(TestLog.Null, chat, manager, playback);
+        using var coordinator = new AppCoordinator(TestLog.Null, playback, manager, manager, null);
+        using var scheduler = new PlaylistSwapScheduler(TestLog.Null, manager, playback, () => votes.IsRunning, time, autoVote.LeadTime);
 
         async Task StepAsync(TimeSpan by)
         {

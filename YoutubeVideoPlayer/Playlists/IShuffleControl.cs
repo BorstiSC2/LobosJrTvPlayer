@@ -4,11 +4,8 @@ namespace YouTubeVideoPlayer.Playlists
     /// The shuffle setting of the playlist that is playing (implemented by <see cref="PlaylistManager"/>);
     /// what the chat commands <c>!shufflestatus</c> and <c>!toggleshuffle</c> work with.
     /// </summary>
-    public interface IShuffleControl
+    public interface IShuffleControl : ISelectedPlaylist
     {
-        /// <summary>The title of the playlist that is playing, or <c>null</c> if all playlists are combined.</summary>
-        string? PlaylistTitle { get; }
-
         /// <summary>
         /// <c>false</c> while all playlists are combined: that mix always plays in random order,
         /// because there is no single playlist order.

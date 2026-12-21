@@ -41,7 +41,7 @@ public class PlaylistSwapSchedulerTests
                 setup.Manager.SetAutoSwap(true, Interval);
 
             setup.Manager.PoolChanged += (_, e) => setup.Changes.Add(e);
-            setup.Scheduler = new PlaylistSwapScheduler(setup.Manager, setup.Playback, () => setup.VoteRunning, setup.Time);
+            setup.Scheduler = new PlaylistSwapScheduler(TestLog.Null, setup.Manager, setup.Playback, () => setup.VoteRunning, setup.Time);
             return setup;
         }
 
@@ -100,7 +100,7 @@ public class PlaylistSwapSchedulerTests
         using var setup = await Setup.CreateAsync();
         Assert.Equal(AutoVoteManager.DefaultLeadTime + PlaylistSwapScheduler.LeadTimeMargin, setup.Scheduler.LeadTime);
 
-        using var configured = new PlaylistSwapScheduler(
+        using var configured = new PlaylistSwapScheduler(TestLog.Null, 
             setup.Manager, setup.Playback, timeProvider: setup.Time, autoVoteLeadTime: TimeSpan.FromMinutes(8));
         Assert.Equal(TimeSpan.FromMinutes(8) + PlaylistSwapScheduler.LeadTimeMargin, configured.LeadTime);
     });
@@ -112,7 +112,7 @@ public class PlaylistSwapSchedulerTests
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new PlaylistSwapScheduler(null!, Substitute.For<IPlaybackControl>()));
+            Assert.Throws<InvalidOperationException>(() => new PlaylistSwapScheduler(TestLog.Null, null!, Substitute.For<IPlaybackControl>()));
         }
         finally
         {
@@ -299,7 +299,7 @@ public class PlaylistSwapSchedulerTests
         var manager = playlists.Create(time);
         var playback = Substitute.For<IPlaybackControl>();
         playback.IsStandby.Returns(true);
-        using var scheduler = new PlaylistSwapScheduler(manager, playback, timeProvider: time);
+        using var scheduler = new PlaylistSwapScheduler(TestLog.Null, manager, playback, timeProvider: time);
 
         var initialize = manager.InitializeAsync();
         await Async.WaitUntilAsync(() => manager.Playlists.Count == 2);

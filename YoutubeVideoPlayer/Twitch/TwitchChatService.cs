@@ -26,50 +26,52 @@ namespace YouTubeVideoPlayer.Twitch
     /// bot reconnects briefly). Without it, the manual token from the settings is used.
     /// </para>
     /// </remarks>
-    public sealed class TwitchChatService : IChatChannel, IAsyncDisposable
+    public sealed class TwitchChatService : IChatChannel, ITwitchConnection, IAsyncDisposable
     {
+        private readonly ILog _log;
         private readonly TwitchSettings _settings;
-        private readonly TwitchTokenManager? _tokens;
+        private readonly ITwitchTokenSource? _tokens;
         private readonly SynchronizationContext _context;
         private readonly ITwitchClient _client;
         private readonly SemaphoreSlim _connectGate = new(1, 1);
         private readonly ContextTimer _reconnectTimer;
         private readonly TimeProvider _time;
+        private readonly ReconnectBackoff _backoff = new();
+        private readonly ConnectionAnnouncer _announcer = new();
         private (string Login, string AccessToken)? _reconnect;
-        private int _reconnectAttempts;
         private bool _started;
         private bool _initialized;
         private bool _loginRetried;
         private bool _disposed;
-        private bool _quietReconnect;
         private bool _hasConnected;
 
         /// <summary>Posted in chat when the bot connects for the first time after the app started.</summary>
-        internal const string ConnectedMessage = "Vod-Bot online. Have fun watching!";
+        internal const string ConnectedMessage = ConnectionAnnouncer.ConnectedMessage;
 
         /// <summary>
         /// Posted in chat when the bot is back after the connection was lost (not for a credential swap
         /// after a token renewal).
         /// </summary>
-        internal const string ReconnectedMessage = "Vod-Bot lost its connection and is back online.";
+        internal const string ReconnectedMessage = ConnectionAnnouncer.ReconnectedMessage;
 
         /// <summary>Posted in chat when the application closes while the bot is connected.</summary>
-        internal const string GoodbyeMessage = "Vod-Bot is going offline. See you next time!";
+        internal const string GoodbyeMessage = ConnectionAnnouncer.GoodbyeMessage;
 
         /// <summary>How long the goodbye gets to leave TwitchLib's send queue before the connection is closed.</summary>
         internal static readonly TimeSpan GoodbyeFlushDelay = TimeSpan.FromMilliseconds(500);
 
         /// <summary>Wait before the first new attempt after a connect failed; it doubles with every further failure.</summary>
-        internal static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(15);
+        internal static readonly TimeSpan ReconnectDelay = ReconnectBackoff.InitialDelay;
 
         /// <summary>The longest wait between two connect attempts.</summary>
-        internal static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromMinutes(5);
+        internal static readonly TimeSpan MaxReconnectDelay = ReconnectBackoff.MaxDelay;
 
         /// <param name="tokens">The app sign-in; <c>null</c> to use the manual token from the settings.</param>
         /// <param name="client">The TwitchLib client; a new <see cref="TwitchClient"/> by default.</param>
         /// <param name="timeProvider">The clock for the retry after a failed connect and for the goodbye; <see cref="TimeProvider.System"/> by default.</param>
-        public TwitchChatService(TwitchSettings settings, TwitchTokenManager? tokens, ITwitchClient? client = null, TimeProvider? timeProvider = null)
+        public TwitchChatService(ILog log, TwitchSettings settings, ITwitchTokenSource? tokens, ITwitchClient? client = null, TimeProvider? timeProvider = null)
         {
+            _log = log;
             _settings = settings;
             _tokens = tokens;
             _context = SynchronizationContext.Current
@@ -146,7 +148,7 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log("Sending a Twitch chat message failed.", ex);
+                _log.Log("Sending a Twitch chat message failed.", ex);
             }
         }
 
@@ -176,7 +178,7 @@ namespace YouTubeVideoPlayer.Twitch
                 catch (Exception ex)
                 {
                     // A name or token that TwitchLib refuses will not be accepted next time either: no retry.
-                    Logger.Log("TwitchLib does not accept the Twitch credentials.", ex);
+                    _log.Log("TwitchLib does not accept the Twitch credentials.", ex);
                     SetState(TwitchConnectionState.Disconnected);
                     return;
                 }
@@ -190,7 +192,7 @@ namespace YouTubeVideoPlayer.Twitch
                 if (_client.IsConnected)
                 {
                     // A planned credential swap: the chat should not see a new greeting every few hours.
-                    _quietReconnect = true;
+                    _announcer.ExpectQuietReconnect();
                     await Task.Run(() => _client.DisconnectAsync());
                 }
 
@@ -205,7 +207,7 @@ namespace YouTubeVideoPlayer.Twitch
                 }
 
                 SetState(TwitchConnectionState.Connecting);
-                Logger.Log($"Connecting to Twitch chat #{_settings.VodChannel} as {login}...");
+                _log.Log($"Connecting to Twitch chat #{_settings.VodChannel} as {login}...");
 
                 // Run outside the UI context; TwitchLib does not need it and must not block it.
                 // It reports a connection that could not be opened (no network, Twitch unreachable) with
@@ -219,8 +221,8 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log("Connecting to Twitch failed.", ex);
-                _quietReconnect = false;
+                _log.Log("Connecting to Twitch failed.", ex);
+                _announcer.CancelQuietReconnect();
                 SetState(TwitchConnectionState.Disconnected);
                 ScheduleReconnect(login, accessToken);
             }
@@ -232,20 +234,16 @@ namespace YouTubeVideoPlayer.Twitch
 
         /// <summary>
         /// Nothing else would connect again after a failed attempt (TwitchLib only reconnects a connection that
-        /// was established), so try again after a pause that doubles with every failure.
+        /// was established), so try again after a pause that doubles with every failure (<see cref="ReconnectBackoff"/>).
         /// </summary>
         private void ScheduleReconnect(string login, string accessToken)
         {
             if (_disposed)
                 return;
 
-            var delay = ReconnectDelay * Math.Pow(2, Math.Min(_reconnectAttempts, 10));
-            if (delay > MaxReconnectDelay)
-                delay = MaxReconnectDelay;
-
-            _reconnectAttempts++;
+            var delay = _backoff.NextDelay();
             _reconnect = (login, accessToken);
-            Logger.Log($"Trying to connect to Twitch again in {delay.TotalSeconds:0} seconds.");
+            _log.Log($"Trying to connect to Twitch again in {delay.TotalSeconds:0} seconds.");
             _reconnectTimer.Start(delay);
         }
 
@@ -254,7 +252,7 @@ namespace YouTubeVideoPlayer.Twitch
             if (_disposed || _reconnect is not { } credentials)
                 return;
 
-            ConnectAsync(credentials.Login, credentials.AccessToken).FireAndForget("Connecting to Twitch again failed.");
+            ConnectAsync(credentials.Login, credentials.AccessToken).FireAndForget(_log, "Connecting to Twitch again failed.");
         }
 
         private void OnTokenChanged(object? sender, TwitchToken token)
@@ -263,7 +261,7 @@ namespace YouTubeVideoPlayer.Twitch
             if (!_started || _disposed)
                 return;
 
-            ConnectAsync(token.Login, token.AccessToken).FireAndForget("Reconnecting to Twitch with the new token failed.");
+            ConnectAsync(token.Login, token.AccessToken).FireAndForget(_log, "Reconnecting to Twitch with the new token failed.");
         }
 
         private void OnSignInRequired(object? sender, EventArgs e)
@@ -273,7 +271,7 @@ namespace YouTubeVideoPlayer.Twitch
             _reconnect = null;
 
             SetState(TwitchConnectionState.SignInRequired);
-            DisconnectAsync().FireAndForget("Disconnecting from Twitch failed.");
+            DisconnectAsync().FireAndForget(_log, "Disconnecting from Twitch failed.");
         }
 
         private async Task DisconnectAsync()
@@ -292,7 +290,7 @@ namespace YouTubeVideoPlayer.Twitch
 
         private Task OnJoinedChannelAsync(object? sender, OnJoinedChannelArgs e)
         {
-            Logger.Log($"Joined Twitch chat #{e.Channel}.");
+            _log.Log($"Joined Twitch chat #{e.Channel}.");
             Post(() =>
             {
                 _loginRetried = false;
@@ -333,12 +331,12 @@ namespace YouTubeVideoPlayer.Twitch
                 if (_tokens != null && !_loginRetried)
                 {
                     _loginRetried = true;
-                    Logger.Log("Twitch rejected the bot login; refreshing the token and retrying.", e.Exception);
-                    _tokens.RefreshAsync().FireAndForget("Refreshing the Twitch token after a failed login failed.");
+                    _log.Log("Twitch rejected the bot login; refreshing the token and retrying.", e.Exception);
+                    _tokens.RefreshAsync().FireAndForget(_log, "Refreshing the Twitch token after a failed login failed.");
                     return;
                 }
 
-                Logger.Log(
+                _log.Log(
                     _tokens != null
                         ? "Twitch rejected the bot login again; please sign in again."
                         : "Twitch rejected the bot login. Check the OAuth token in " + TwitchSettings.FileName + ".",
@@ -350,7 +348,7 @@ namespace YouTubeVideoPlayer.Twitch
 
         private Task OnDisconnectedAsync(object? sender, OnDisconnectedArgs e)
         {
-            Logger.Log("Disconnected from Twitch chat.");
+            _log.Log("Disconnected from Twitch chat.");
             Post(() =>
             {
                 if (State is not (TwitchConnectionState.LoginFailed or TwitchConnectionState.SignInRequired or TwitchConnectionState.Connecting))
@@ -361,20 +359,20 @@ namespace YouTubeVideoPlayer.Twitch
 
         private Task OnReconnectedAsync(object? sender, TwitchLib.Client.Events.OnConnectedEventArgs e)
         {
-            Logger.Log("Reconnected to Twitch chat.");
+            _log.Log("Reconnected to Twitch chat.");
             Post(() => SetState(TwitchConnectionState.Connected));
             return Task.CompletedTask;
         }
 
         private Task OnConnectionErrorAsync(object? sender, OnConnectionErrorArgs e)
         {
-            Logger.Log("Twitch connection error: " + e.Error.Message);
+            _log.Log("Twitch connection error: " + e.Error.Message);
             return Task.CompletedTask;
         }
 
         private Task OnErrorAsync(object? sender, OnErrorEventArgs e)
         {
-            Logger.Log("Twitch client error.", e.Exception);
+            _log.Log("Twitch client error.", e.Exception);
             return Task.CompletedTask;
         }
 
@@ -388,18 +386,12 @@ namespace YouTubeVideoPlayer.Twitch
 
             if (state == TwitchConnectionState.Connected)
             {
-                _reconnectAttempts = 0;
-
-                // Joining and reconnecting both end up here; only the first change to Connected announces itself.
-                var quiet = _quietReconnect;
-                var initial = !_hasConnected;
-                _quietReconnect = false;
+                _backoff.Reset();
                 _hasConnected = true;
-                if (!quiet)
-                {
-                    SendMessageAsync(initial ? ConnectedMessage : ReconnectedMessage)
-                        .FireAndForget("Sending the Twitch connect message failed.");
-                }
+
+                // Joining and reconnecting both end up here; the announcer knows which of them to say something about.
+                if (_announcer.OnConnected() is { } message)
+                    SendMessageAsync(message).FireAndForget(_log, "Sending the Twitch connect message failed.");
             }
         }
 
@@ -418,9 +410,9 @@ namespace YouTubeVideoPlayer.Twitch
                 return;
 
             // Say goodbye while the connection is still up (SendMessageAsync is a no-op once disposed).
-            if (State == TwitchConnectionState.Connected)
+            if (_announcer.Goodbye(State) is { } goodbye)
             {
-                await SendMessageAsync(GoodbyeMessage);
+                await SendMessageAsync(goodbye);
                 await Task.Delay(GoodbyeFlushDelay, _time);
             }
 
@@ -439,7 +431,7 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log("Disconnecting from Twitch failed.", ex);
+                _log.Log("Disconnecting from Twitch failed.", ex);
             }
         }
     }

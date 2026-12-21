@@ -11,20 +11,35 @@ namespace YouTubeVideoPlayer
     /// Connects the managers: runs the startup sequence and starts or switches playback
     /// whenever the set of playable videos changes.
     /// </summary>
-    public sealed class AppCoordinator : IDisposable
+    /// <summary>The start of the app as the window sees it (implemented by <see cref="AppCoordinator"/>).</summary>
+    public interface IAppStartup
     {
-        private readonly PlaybackManager _playback;
-        private readonly PlaylistManager _playlists;
-        private readonly TwitchChatService? _twitch;
+        /// <summary>There is nothing to play and no playlist is loading anymore.</summary>
+        event EventHandler? NoVideosAvailable;
+
+        /// <summary>Starts the bot and loads the playlists; playback starts once there are videos.</summary>
+        Task StartAsync();
+    }
+
+    public sealed class AppCoordinator : IAppStartup, IDisposable
+    {
+        private readonly ILog _log;
+        private readonly IPlaybackLifecycle _playback;
+        private readonly IPlaylistPool _playlists;
+        private readonly IPlaybackProgress _progress;
+        private readonly ITwitchConnection? _twitch;
         private bool _initialized;
         private bool _playbackStarted;
         private bool _standbyDone;
         private bool _noVideosReported;
 
-        public AppCoordinator(PlaybackManager playback, PlaylistManager playlists, TwitchChatService? twitch)
+        /// <param name="progress">Told which videos start and finish, so an ordered playlist continues where it was.</param>
+        public AppCoordinator(ILog log, IPlaybackLifecycle playback, IPlaylistPool playlists, IPlaybackProgress progress, ITwitchConnection? twitch)
         {
+            _log = log;
             _playback = playback;
             _playlists = playlists;
+            _progress = progress;
             _twitch = twitch;
 
             _playlists.PoolChanged += OnPoolChanged;
@@ -36,16 +51,16 @@ namespace YouTubeVideoPlayer
             _playback.VideoFinished += OnVideoFinished;
         }
 
-        private void OnVideoStarted(object? sender, NowPlaying video) => _playlists.RecordVideoStarted(video.VideoId);
+        private void OnVideoStarted(object? sender, NowPlaying video) => _progress.RecordVideoStarted(video.VideoId);
 
-        private void OnVideoFinished(object? sender, NowPlaying video) => _playlists.RecordVideoFinished(video.VideoId);
+        private void OnVideoFinished(object? sender, NowPlaying video) => _progress.RecordVideoFinished(video.VideoId);
 
         /// <summary>There is nothing to play and no playlist is loading anymore.</summary>
         public event EventHandler? NoVideosAvailable;
 
         public async Task StartAsync()
         {
-            _twitch?.StartAsync().FireAndForget("Starting the Twitch bot failed.");
+            _twitch?.StartAsync().FireAndForget(_log, "Starting the Twitch bot failed.");
 
             try
             {
@@ -53,7 +68,7 @@ namespace YouTubeVideoPlayer
             }
             catch (Exception ex)
             {
-                Logger.Log("Loading the playlists failed.", ex);
+                _log.Log("Loading the playlists failed.", ex);
             }
 
             _initialized = true;
@@ -71,8 +86,8 @@ namespace YouTubeVideoPlayer
             {
                 // A video queued by a chat vote comes from the previous selection.
                 _playback.ClearQueuedVideo();
-                Logger.Log("The playlist selection changed; skipping to a video of the new selection.");
-                _playback.SkipAsync().FireAndForget("Switching to the selected playlist failed.");
+                _log.Log("The playlist selection changed; skipping to a video of the new selection.");
+                _playback.SkipAsync().FireAndForget(_log, "Switching to the selected playlist failed.");
             }
             // Otherwise the pool only grew or was updated, or an automatic swap lets the current video play to its end
             // (it only swaps while no vote winner is queued); the next video comes from the new pool.
@@ -107,8 +122,8 @@ namespace YouTubeVideoPlayer
                 }
                 else
                 {
-                    Logger.Log("Videos are available again; starting playback.");
-                    _playback.PlayNextAsync().FireAndForget("Starting playback failed.");
+                    _log.Log("Videos are available again; starting playback.");
+                    _playback.PlayNextAsync().FireAndForget(_log, "Starting playback failed.");
                 }
             }
             else if (!_playlists.IsLoading && !_noVideosReported)

@@ -38,10 +38,12 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class ToggleShuffleCommand : IChatCommand
     {
+        private readonly ILog _log;
         private readonly IShuffleControl _shuffle;
 
-        public ToggleShuffleCommand(IShuffleControl shuffle, TimeSpan cooldown)
+        public ToggleShuffleCommand(ILog log, IShuffleControl shuffle, TimeSpan cooldown)
         {
+            _log = log;
             _shuffle = shuffle;
             Cooldown = cooldown;
         }
@@ -66,7 +68,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
             }
             catch (Exception ex)
             {
-                Logger.Log("Toggling the shuffle setting via chat failed.", ex);
+                _log.Log("Toggling the shuffle setting via chat failed.", ex);
                 return Task.FromResult<string?>("The shuffle setting could not be changed.");
             }
 

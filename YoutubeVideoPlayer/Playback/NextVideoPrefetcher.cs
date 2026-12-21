@@ -44,6 +44,7 @@ namespace YouTubeVideoPlayer.Playback
         /// </summary>
         public event EventHandler<bool>? PreparationFinished;
 
+        private readonly ILog _log;
         private readonly IYouTubeService _youtube;
         private readonly IVideoSource _videoSource;
         private readonly Func<string?> _queuedVideo;
@@ -52,8 +53,9 @@ namespace YouTubeVideoPlayer.Playback
         private bool _disposed;
 
         /// <param name="queuedVideo">The video that is queued to play next, or <c>null</c>.</param>
-        public NextVideoPrefetcher(IYouTubeService youtube, IVideoSource videoSource, Func<string?> queuedVideo, TimeProvider time)
+        public NextVideoPrefetcher(ILog log, IYouTubeService youtube, IVideoSource videoSource, Func<string?> queuedVideo, TimeProvider time)
         {
+            _log = log;
             _youtube = youtube;
             _videoSource = videoSource;
             _queuedVideo = queuedVideo;
@@ -90,7 +92,7 @@ namespace YouTubeVideoPlayer.Playback
         {
             var entry = new Entry(after);
             _entry = entry;
-            RunAsync(entry, delay).FireAndForget("Preparing the next video failed.");
+            RunAsync(entry, delay).FireAndForget(_log, "Preparing the next video failed.");
         }
 
         /// <summary>Drops the prepared video (or the preparation that is still running).</summary>
@@ -148,7 +150,7 @@ namespace YouTubeVideoPlayer.Playback
 
                 var resolved = await video;
                 entry.ExpiresAt = ExpiryOf(resolved);
-                Logger.Log($"Prepared the next video '{id}' in advance.");
+                _log.Log($"Prepared the next video '{id}' in advance.");
                 Finished(entry, success: true);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -158,7 +160,7 @@ namespace YouTubeVideoPlayer.Playback
             catch (Exception ex)
             {
                 entry.Failed = true;
-                Logger.Log($"Preparing the next video '{entry.VideoId}' in advance failed; it is looked up when it is due.", ex);
+                _log.Log($"Preparing the next video '{entry.VideoId}' in advance failed; it is looked up when it is due.", ex);
                 Finished(entry, success: false);
             }
         }

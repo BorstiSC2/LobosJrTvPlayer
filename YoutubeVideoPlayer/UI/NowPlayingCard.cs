@@ -22,22 +22,17 @@ namespace YouTubeVideoPlayer.UI
     /// A <see cref="LayeredOverlay"/>: see-through, with smooth round ends. The window always has the full size; the
     /// animation is drawn into it. The text is rendered once per content (about once a second while it is up); a frame
     /// only composes the pill, the circle and the text. Frames come from a <see cref="FrameClock"/>, which runs only while
-    /// it moves.
+    /// it moves. How far it has opened and how visible it is comes from a <see cref="CardAnimation"/>; this control only
+    /// lays the card out and draws it.
     /// </remarks>
     public sealed class NowPlayingCard : LayeredOverlay
     {
-        internal static readonly TimeSpan OpenDuration = TimeSpan.FromMilliseconds(550);
-        internal static readonly TimeSpan CloseDuration = TimeSpan.FromMilliseconds(250);
+        internal static readonly TimeSpan OpenDuration = CardAnimation.OpenDuration;
+        internal static readonly TimeSpan CloseDuration = CardAnimation.CloseDuration;
 
         internal const string Label = "Now playing";
 
-        // The phases of the opening (0 = nothing, 1 = open). Closing fades the card as it is (see _opacity).
-        private const double RingEnd = 0.35;     // the circle pops up (0 .. RingEnd)
-        private const double GrowStart = 0.25;   // the pill grows to the right (GrowStart .. GrowEnd)
-        private const double GrowEnd = 0.8;
-        private const double TextStart = 0.7;    // the text fades in (TextStart .. 1)
-
-        private readonly TimeProvider _time;
+        private readonly CardAnimation _animation;
         private readonly FrameClock _clock;
 
         private NowPlayingCardContent? _content;
@@ -47,10 +42,6 @@ namespace YouTubeVideoPlayer.UI
 
         private Bitmap? _text;       // title and second row, on transparent
         private string? _textKey;
-
-        private double _progress;      // how far it has opened; it stays while the card fades out
-        private double _opacity = 1;   // the whole card: falls to 0 while it closes, then the opening starts over
-        private long _lastTick;
 
         /// <param name="timeProvider">The clock for the animation; <see cref="TimeProvider.System"/> by default.</param>
         public NowPlayingCard(TimeProvider? timeProvider = null)
@@ -65,7 +56,7 @@ namespace YouTubeVideoPlayer.UI
         internal NowPlayingCard(TimeProvider? timeProvider, bool layered)
             : base(layered, timeProvider)
         {
-            _time = timeProvider ?? TimeProvider.System;
+            _animation = new CardAnimation(timeProvider ?? TimeProvider.System);
             _clock = new FrameClock(_ =>
             {
                 Advance();
@@ -141,22 +132,20 @@ namespace YouTubeVideoPlayer.UI
         }
 
         /// <summary>How far it has opened: 0 to 1. Closing does not change it; the card fades out as it is.</summary>
-        internal double Progress => _progress;
+        internal double Progress => _animation.Progress;
 
         /// <summary>How visible the whole card is: 1, and falling to 0 while it closes.</summary>
-        internal double Opacity => _opacity;
+        internal double Opacity => _animation.Opacity;
 
-        internal bool IsAnimating => Target > 0 ? _progress < 1 || _opacity < 1 : _progress > 0;
+        internal bool IsAnimating => _animation.IsAnimating;
 
         internal bool IsClockRunning => _clock.IsRunning;
 
         /// <summary>How wide the pill is drawn right now: the circle's width when it starts, <see cref="CardWidth"/> once open.</summary>
-        internal int PillWidth => (int)Math.Round(CardHeight + (CardWidth - CardHeight) * Grow(_progress));
+        internal int PillWidth => (int)Math.Round(CardHeight + (CardWidth - CardHeight) * _animation.Grow);
 
         /// <summary>What the card shows, as one line (tests).</summary>
         internal string PlainText => _content == null ? string.Empty : $"{Label} · {TimeText(_content)} | {_content.Title}";
-
-        private double Target => _showing && _content != null ? 1 : 0;
 
         internal int CardHeight => Style.PillHeight;
 
@@ -200,59 +189,26 @@ namespace YouTubeVideoPlayer.UI
                 ? Math.Clamp(content.Position.TotalSeconds / length.TotalSeconds, 0, 1)
                 : -1;
 
-        private static double Phase(double progress, double start, double end) => Math.Clamp((progress - start) / (end - start), 0, 1);
-
-        private static double EaseOutCubic(double x) => 1 - Math.Pow(1 - x, 3);
-
-        /// <summary>Overshoots a little and settles: the circle "pops".</summary>
-        private static double EaseOutBack(double x)
-        {
-            const double c1 = 1.70158;
-            const double c3 = c1 + 1;
-            return 1 + c3 * Math.Pow(x - 1, 3) + c1 * Math.Pow(x - 1, 2);
-        }
-
-        private static double Grow(double progress) => EaseOutCubic(Phase(progress, GrowStart, GrowEnd));
-
         /// <summary>
         /// Moves the animation to the current time. The frame clock calls it once per refresh; tests call it themselves.
         /// </summary>
         internal void Advance()
         {
-            var now = _time.GetTimestamp();
-            var seconds = Math.Max(0, _time.GetElapsedTime(_lastTick, now).TotalSeconds);
-            _lastTick = now;
-
-            var target = Target;
-            var fade = seconds / CloseDuration.TotalSeconds;
-            if (target > 0)
-            {
-                // Opening, or coming back while it faded out: it continues from where it is.
-                _progress = Math.Min(1, _progress + seconds / OpenDuration.TotalSeconds);
-                _opacity = Math.Min(1, _opacity + fade);
-            }
-            else
-            {
-                // Closing: everything fades out together; once it is gone, the next opening starts from the circle.
-                _opacity = Math.Max(0, _opacity - fade);
-                if (_opacity <= 0)
-                {
-                    _progress = 0;
-                    _opacity = 1;
-                }
-            }
+            _animation.Advance();
 
             Present();
-            if (_progress <= 0 && target <= 0)
+            if (_animation.IsClosed)
                 Visible = false;
 
-            if (!IsAnimating)
+            if (!_animation.IsAnimating)
                 _clock.Stop();
         }
 
+        /// <summary>A new content or <see cref="Showing"/>: the card opens (or closes) towards it.</summary>
         private void Retarget()
         {
-            if (Target > 0 && !Visible)
+            _animation.Open = _showing && _content != null;
+            if (_animation.Open && !Visible)
             {
                 if (NextAvatar != null)
                     Avatar = NextAvatar();
@@ -260,9 +216,9 @@ namespace YouTubeVideoPlayer.UI
                 Visible = true;
             }
 
-            if (IsAnimating && !_clock.IsRunning)
+            if (_animation.IsAnimating && !_clock.IsRunning)
             {
-                _lastTick = _time.GetTimestamp();
+                _animation.Restart();
                 _clock.Start();
             }
         }
@@ -330,14 +286,13 @@ namespace YouTubeVideoPlayer.UI
 
         private protected override void DrawFrame(Graphics g)
         {
-            if (_progress <= 0 || _content is not { } content)
+            if (_animation.Progress <= 0 || _content is not { } content)
                 return;
 
             var style = Style;
             var height = CardHeight;
-            var pop = Phase(_progress, 0, RingEnd);
-            var scale = (float)(0.4 + 0.6 * EaseOutBack(pop));
-            var alpha = Math.Clamp(pop * 2.5, 0, 1) * _opacity;
+            var scale = (float)_animation.CircleScale;
+            var alpha = _animation.CircleAlpha;
             var pill = PillWidth;
 
             // The pill and the circle grow out of the circle's middle.
@@ -366,11 +321,10 @@ namespace YouTubeVideoPlayer.UI
 
             g.Restore(state);
 
-            var text = Phase(_progress, TextStart, 1);
-            var textAlpha = text * _opacity;
+            var textAlpha = _animation.TextAlpha;
             if (textAlpha > 0 && _text is { } bitmap)
             {
-                var rise = (int)Math.Round(style.Scale(4) * (1 - EaseOutCubic(text)));
+                var rise = (int)Math.Round(style.Scale(4) * _animation.TextRise);
                 using var attributes = new ImageAttributes();
                 attributes.SetColorMatrix(new ColorMatrix { Matrix33 = (float)textAlpha });
                 g.SetClip(new Rectangle(0, 0, Math.Max(0, pill - TextRight / 2), height));

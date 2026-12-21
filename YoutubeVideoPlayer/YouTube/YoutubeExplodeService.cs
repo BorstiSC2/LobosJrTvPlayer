@@ -10,25 +10,30 @@ using YouTubeVideoPlayer.Infrastructure;
 
 namespace YouTubeVideoPlayer.YouTube
 {
-    /// <summary><see cref="IYouTubeService"/> on top of YoutubeExplode (no official API key needed).</summary>
-    public sealed class YouTubeService : IYouTubeService
+    /// <summary><see cref="IYouTubeService"/> on top of the YoutubeExplode library (no official API key needed).</summary>
+    public sealed class YoutubeExplodeService : IYouTubeService
     {
+        private readonly ILog _log;
         private readonly YoutubeClient _yt;
+        private readonly StreamSelectionPolicy _policy;
 
-        public YouTubeService(YoutubeClient youtubeClient)
+        /// <param name="policy">Which streams to play; <see cref="StreamSelectionPolicy.Default"/> if not given.</param>
+        public YoutubeExplodeService(ILog log, YoutubeClient youtubeClient, StreamSelectionPolicy? policy = null)
         {
+            _log = log;
             _yt = youtubeClient;
+            _policy = policy ?? StreamSelectionPolicy.Default;
         }
 
         public async Task<YouTubeVideoDetails> GetVideoAsync(string videoIdOrUrl, CancellationToken cancellationToken)
         {
-            var video = await _yt.Videos.GetAsync(ToUrl(videoIdOrUrl), cancellationToken);
+            var video = await _yt.Videos.GetAsync(YouTubeLinks.Video(videoIdOrUrl), cancellationToken);
             return new YouTubeVideoDetails(video.Title ?? string.Empty, video.Duration);
         }
 
         public async Task<ResolvedVideo> ResolveAsync(string videoIdOrUrl, CancellationToken cancellationToken)
         {
-            var url = ToUrl(videoIdOrUrl);
+            var url = YouTubeLinks.Video(videoIdOrUrl);
 
             // Video metadata (to show the title) and the stream manifest do not depend on each other, and each is a
             // round trip to YouTube of a second or more, so both are asked for at the same time.
@@ -50,7 +55,7 @@ namespace YouTubeVideoPlayer.YouTube
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var streams = SelectStreams(manifest, videoIdOrUrl);
+            var streams = SelectStreams(_log, manifest, videoIdOrUrl, _policy);
             return new ResolvedVideo(video.Title ?? string.Empty, video.Duration, streams.VideoUrl, streams.AudioUrl);
         }
 
@@ -69,7 +74,7 @@ namespace YouTubeVideoPlayer.YouTube
             return ids;
         }
 
-        internal static SelectedStreams SelectStreams(StreamManifest manifest, string videoIdOrUrl)
+        internal static SelectedStreams SelectStreams(ILog log, StreamManifest manifest, string videoIdOrUrl, StreamSelectionPolicy? policy = null)
         {
             var candidates = new List<StreamCandidate>();
 
@@ -86,7 +91,7 @@ namespace YouTubeVideoPlayer.YouTube
             catch (Exception ex)
             {
                 // If the API throws for any reason, fall back to the muxed streams below.
-                Logger.Log("Exception occured trying to assign video and audio streams.", ex);
+                log.Log("Exception occured trying to assign video and audio streams.", ex);
                 candidates.Clear();
             }
 
@@ -94,21 +99,7 @@ namespace YouTubeVideoPlayer.YouTube
                 .Select(s => new StreamCandidate(
                     StreamKind.Muxed, s.Url, s.Bitrate.BitsPerSecond, s.VideoCodec, s.VideoQuality.MaxHeight)));
 
-            var selected = StreamSelector.Select(candidates);
-
-            // Visual glitches are tied to the codec and resolution, so keep a record of what was played.
-            var video = candidates.FirstOrDefault(c => c.Url == selected.VideoUrl);
-            var audio = candidates.FirstOrDefault(c => c.Url == selected.AudioUrl);
-            Logger.Log($"Streams for '{videoIdOrUrl}': video {video?.Describe() ?? "?"}"
-                + (audio != null ? $", audio {audio.Describe()}" : ", no separate audio"));
-
-            return selected;
+            return StreamSelector.SelectAndLog(log, candidates, videoIdOrUrl, YouTubeBackend.YoutubeExplode.DisplayName(), policy);
         }
-
-        /// <summary>Accepts either a raw video ID or a full URL.</summary>
-        public static string ToUrl(string videoIdOrUrl) =>
-            videoIdOrUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                ? videoIdOrUrl
-                : $"https://www.youtube.com/watch?v={videoIdOrUrl}";
     }
 }

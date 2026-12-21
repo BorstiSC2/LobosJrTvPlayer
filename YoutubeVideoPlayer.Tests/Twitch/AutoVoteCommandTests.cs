@@ -83,7 +83,7 @@ public class AutoVoteCommandTests
     {
         var chat = Chat.Channel(out var sent);
         var control = Control(false);
-        using var manager = new ChatCommandManager(
+        using var manager = new ChatCommandManager(TestLog.Null, 
             chat,
             new IChatCommand[] { new AutoVoteStatusCommand(control, TimeSpan.Zero), new ToggleAutoVoteCommand(control, TimeSpan.Zero) },
             new[] { "friend" },
@@ -114,7 +114,7 @@ public class AutoVoteCommandTests
         var chat = Chat.Channel(out var sent);
         var control = Control(false);
         ChatCommandManager? manager = null;
-        manager = new ChatCommandManager(
+        manager = new ChatCommandManager(TestLog.Null, 
             chat,
             new IChatCommand[]
             {
@@ -137,10 +137,10 @@ public class AutoVoteCommandTests
     public void TheAutoVoteManager_ImplementsTheControl_AndAnnouncesEveryChange() => UiContext.Run(() =>
     {
         var chat = Chat.Channel(out _);
-        var votes = new SkipVoteManager(
+        var votes = new SkipVoteManager(TestLog.Null, 
             chat, Substitute.For<IPlaybackControl>(), Substitute.For<IVideoSource>(), Substitute.For<IYouTubeService>(),
             TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, new FakeTimeProvider());
-        using var autoVote = new AutoVoteManager(chat, Substitute.For<IPlaybackControl>(), votes, new FakeTimeProvider());
+        using var autoVote = new AutoVoteManager(TestLog.Null, chat, Substitute.For<IPlaybackControl>(), votes, new FakeTimeProvider());
         IAutoVoteControl control = autoVote;
         var raised = 0;
         autoVote.EnabledChanged += (_, _) => raised++;

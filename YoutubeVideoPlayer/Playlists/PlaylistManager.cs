@@ -4,7 +4,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using YoutubeExplode.Playlists;
 using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.Playback;
 using YouTubeVideoPlayer.YouTube;
@@ -20,29 +19,45 @@ namespace YouTubeVideoPlayer.Playlists
     /// all others are loaded one after another in the background.
     /// All public members must be called on the UI thread; downloads and file reads run on the
     /// thread pool and their results are applied back on the UI thread.
+    /// This class edits the library (saving every change, and taking it back if that fails), builds the pool and raises
+    /// the events; it hands the rest to its helpers: <see cref="PlaylistLoader"/> (cache and download),
+    /// <see cref="NextVideoPicker"/> (the next video), <see cref="PlaylistProgressTracker"/> (where an ordered playlist
+    /// continues) and <see cref="SwapPlanner"/> (the next playlist).
     /// </remarks>
-    public sealed class PlaylistManager : IVideoSource, IShuffleControl, IPlaylistSwitch
+    public sealed class PlaylistManager : IPlaylistManager
     {
+        private readonly ILog _log;
         private readonly IYouTubeService _youtube;
-        private readonly PlaylistStore _store;
-        private readonly PlaylistCache _cache;
+        private readonly IPlaylistStore _store;
+        private readonly IPlaylistCache _cache;
         private readonly TimeProvider _time;
         private readonly List<PlaylistInfo> _playlists = new();
-        private readonly Dictionary<string, Task> _loadTasks = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Task<PlaylistUpdateResult>> _updateTasks = new(StringComparer.Ordinal);
-        private readonly Random _random = new();
+        private readonly Random _random;
+        private readonly NextVideoPicker _picker;
+        private readonly PlaylistProgressTracker _progress;
+        private readonly PlaylistLoader _loader;
         private PlaylistLibrary _library = new();
         private List<string> _pool = new();
         private bool _poolShuffled = true; // IsShuffled when the pool was last built
         private bool _libraryLoadFailed;
 
         /// <param name="timeProvider">The clock for the automatic swap; <see cref="TimeProvider.System"/> by default.</param>
-        public PlaylistManager(IYouTubeService youtube, PlaylistStore store, PlaylistCache cache, TimeProvider? timeProvider = null)
+        /// <param name="random">Picks shuffled videos and random playlists; a new <see cref="Random"/> by default.</param>
+        public PlaylistManager(
+            ILog log,
+            IYouTubeService youtube, IPlaylistStore store, IPlaylistCache cache, TimeProvider? timeProvider = null, Random? random = null)
         {
+            _log = log;
             _youtube = youtube;
             _store = store;
             _cache = cache;
             _time = timeProvider ?? TimeProvider.System;
+            _random = random ?? new Random();
+            _picker = new NextVideoPicker(_random);
+            _progress = new PlaylistProgressTracker(() => SelectedPlaylist, Find, Save);
+            _loader = new PlaylistLoader(
+                log, youtube, cache, _time, () => PlaylistsChanged?.Invoke(this, EventArgs.Empty), _playlists.Contains);
         }
 
         public IReadOnlyList<PlaylistInfo> Playlists => _playlists;
@@ -99,21 +114,21 @@ namespace YouTubeVideoPlayer.Playlists
 
             if (selected != null)
             {
-                await TryEnsureLoadedAsync(selected);
+                await _loader.TryEnsureLoadedAsync(selected);
             }
             else
             {
                 // "All playlists": cached playlists are cheap to read; if none is cached, download the first one.
                 foreach (var playlist in _playlists.Where(p => p.HasValidId && _cache.Exists(p.Key)).ToList())
-                    await TryEnsureLoadedAsync(playlist);
+                    await _loader.TryEnsureLoadedAsync(playlist);
 
                 if (_playlists.Count > 0 && !_playlists.Any(p => p.State == PlaylistLoadState.Loaded))
-                    await TryEnsureLoadedAsync(_playlists[0]);
+                    await _loader.TryEnsureLoadedAsync(_playlists[0]);
             }
 
             RebuildPool(selectionChanged: false);
             IsInitialized = true;
-            LoadRemainingInBackgroundAsync().FireAndForget("Loading playlists in the background failed.");
+            LoadRemainingInBackgroundAsync().FireAndForget(_log, "Loading playlists in the background failed.");
         }
 
         /// <summary>
@@ -126,174 +141,29 @@ namespace YouTubeVideoPlayer.Playlists
         public bool CanChangeShuffle => SelectedKey != null;
 
         /// <summary>The title of the selected playlist, or <c>null</c> if all playlists are combined.</summary>
-        public string? PlaylistTitle => SelectedKey == null ? null : Find(SelectedKey)?.Title;
+        public string? PlaylistTitle => SelectedPlaylist?.Title;
 
-        public bool TryGetNextVideoId(string? currentVideoId, [NotNullWhen(true)] out string? videoId)
-        {
-            if (_pool.Count == 0)
-            {
-                videoId = null;
-                return false;
-            }
+        /// <summary>The selected playlist, or <c>null</c> if all playlists are combined.</summary>
+        private PlaylistInfo? SelectedPlaylist => SelectedKey == null ? null : Find(SelectedKey);
 
-            var currentIndex = IndexOfVideo(currentVideoId);
-            int index;
-            if (!IsShuffled)
-            {
-                // The next one in playlist order; after the last video the playlist starts over. Without a current
-                // video of this playlist (it was just selected again, or the app has just started) it continues where
-                // it left off.
-                index = currentIndex >= 0 ? (currentIndex + 1) % _pool.Count : ResumeIndex();
-            }
-            else if (currentIndex < 0 || _pool.Count == 1)
-            {
-                index = _random.Next(_pool.Count);
-            }
-            else
-            {
-                // A random video, but not the one that is just ending.
-                index = _random.Next(_pool.Count - 1);
-                if (index >= currentIndex)
-                    index++;
-            }
+        public bool TryGetNextVideoId(string? currentVideoId, [NotNullWhen(true)] out string? videoId) =>
+            _picker.TryGetNextVideoId(_pool, IsShuffled, ResumeIndex, currentVideoId, out videoId);
 
-            videoId = _pool[index];
-            return true;
-        }
+        public IReadOnlyList<string> GetNextVideoIds(int count, string? currentVideoId) =>
+            _picker.GetNextVideoIds(_pool, IsShuffled, ResumeIndex, count, currentVideoId);
 
-        public IReadOnlyList<string> GetNextVideoIds(int count, string? currentVideoId)
-        {
-            if (IsShuffled)
-            {
-                // Partial Fisher-Yates shuffle on a copy: only the first `count` positions are randomized.
-                var copy = _pool.Where(id => id != currentVideoId).ToArray();
-                var take = Math.Min(count, copy.Length);
-                for (var i = 0; i < take; i++)
-                {
-                    var j = _random.Next(i, copy.Length);
-                    (copy[i], copy[j]) = (copy[j], copy[i]);
-                }
-
-                return copy.Take(take).ToList();
-            }
-
-            // The episodes that follow the current one (or, without a current video of this playlist, those from where it
-            // left off); after the last one the playlist starts over, so the list is only shorter than `count` if the
-            // playlist has fewer videos.
-            var currentIndex = IndexOfVideo(currentVideoId);
-            var first = currentIndex >= 0 ? currentIndex + 1 : ResumeIndex();
-            var next = new List<string>();
-            for (var step = 0; step < _pool.Count && next.Count < count; step++)
-            {
-                var id = _pool[(first + step) % _pool.Count];
-                if (id != currentVideoId)
-                    next.Add(id);
-            }
-
-            return next;
-        }
-
-        /// <summary>Position of a video in the current pool, or -1 if there is no such video.</summary>
-        private int IndexOfVideo(string? videoId) => videoId == null ? -1 : _pool.IndexOf(videoId);
-
-        #region Where an ordered playlist continues
-
-        // The playlist and the video that started last, as long as it belongs to the selected playlist. After an
-        // automatic swap it still names the previous playlist, whose last video plays to its end.
-        private string? _playingKey;
-        private string? _playingVideoId;
-
-        /// <summary>
-        /// Where the selected playlist (in order) continues when the video before is not one of its own: after the video
-        /// that last played to its end, or at the one that was cut off, again from its start. The first video if
-        /// nothing of it has played yet.
-        /// </summary>
-        private int ResumeIndex()
-        {
-            var entry = SelectedKey == null ? null : Find(SelectedKey)?.Entry;
-            if (entry?.LastVideoId is not { } last || _pool.Count == 0)
-                return 0;
-
-            var index = _pool.IndexOf(last);
-            if (index < 0)
-            {
-                // An update removed the video: what took its place comes next.
-                return entry.LastVideoIndex >= 0 && entry.LastVideoIndex < _pool.Count ? entry.LastVideoIndex : 0;
-            }
-
-            return entry.LastVideoFinished ? (index + 1) % _pool.Count : index;
-        }
+        /// <summary>Where the selected playlist continues in the current pool (see <see cref="PlaylistProgressTracker.ResumeIndex"/>).</summary>
+        private int ResumeIndex() => _progress.ResumeIndex(_pool);
 
         /// <summary>
         /// A video started playing (reported by <see cref="AppCoordinator"/>). If it is one of the selected playlist and
         /// that plays in order, the playlist continues there the next time it plays: with this video again if it is cut
         /// off, with the next one once it has played to its end (<see cref="RecordVideoFinished"/>).
         /// </summary>
-        public void RecordVideoStarted(string videoId)
-        {
-            var playlist = SelectedKey == null ? null : Find(SelectedKey);
-            var index = playlist == null ? -1 : IndexOf(playlist.VideoIds, videoId);
-            if (playlist == null || index < 0)
-            {
-                _playingKey = null;
-                _playingVideoId = null;
-                return;
-            }
-
-            _playingKey = playlist.Key;
-            _playingVideoId = videoId;
-            if (playlist.Shuffle)
-                return;
-
-            var entry = playlist.Entry;
-            entry.LastVideoId = videoId;
-            entry.LastVideoIndex = index;
-            entry.LastVideoFinished = false;
-            TrySaveProgress();
-        }
+        public void RecordVideoStarted(string videoId) => _progress.RecordVideoStarted(videoId);
 
         /// <summary>The video played to its end (not skipped or cut off), so its playlist continues with the next one.</summary>
-        public void RecordVideoFinished(string videoId)
-        {
-            if (_playingVideoId != videoId || _playingKey == null || Find(_playingKey) is not { } playlist)
-                return;
-
-            var entry = playlist.Entry;
-            if (entry.LastVideoId != videoId || entry.LastVideoFinished)
-                return;
-
-            entry.LastVideoFinished = true;
-            TrySaveProgress();
-        }
-
-        /// <summary>
-        /// Progress is saved with every video, but only as a convenience: if <c>playlists.json</c> cannot be written now
-        /// (logged by <see cref="Save"/>), it stays in memory and goes out with the next save.
-        /// </summary>
-        private void TrySaveProgress()
-        {
-            try
-            {
-                Save();
-            }
-            catch
-            {
-                // Logged by Save; the progress is written with the next save.
-            }
-        }
-
-        private static int IndexOf(IReadOnlyList<string> ids, string id)
-        {
-            for (var i = 0; i < ids.Count; i++)
-            {
-                if (ids[i] == id)
-                    return i;
-            }
-
-            return -1;
-        }
-
-        #endregion
+        public void RecordVideoFinished(string videoId) => _progress.RecordVideoFinished(videoId);
 
         /// <summary>Sets and saves whether a playlist plays in random order. If saving fails, the old value is kept.</summary>
         public void SetShuffle(string playlistKey, bool shuffle)
@@ -313,7 +183,7 @@ namespace YouTubeVideoPlayer.Playlists
                 throw;
             }
 
-            Logger.Log($"Playlist '{playlist.Title}' now plays {(shuffle ? "in random order" : "in playlist order")}.");
+            _log.Log($"Playlist '{playlist.Title}' now plays {(shuffle ? "in random order" : "in playlist order")}.");
             if (playlist.Key == SelectedKey)
                 SequenceChanged?.Invoke(this, EventArgs.Empty); // a video that was chosen in advance may not fit anymore
             PlaylistsChanged?.Invoke(this, EventArgs.Empty);
@@ -323,7 +193,7 @@ namespace YouTubeVideoPlayer.Playlists
         /// <exception cref="InvalidOperationException">All playlists are combined, so there is no single playlist to change.</exception>
         public bool ToggleShuffle()
         {
-            var playlist = SelectedKey == null ? null : Find(SelectedKey);
+            var playlist = SelectedPlaylist;
             if (playlist == null)
                 throw new InvalidOperationException("Shuffle cannot be changed while all playlists are combined.");
 
@@ -390,7 +260,7 @@ namespace YouTubeVideoPlayer.Playlists
                 throw;
             }
 
-            Logger.Log(enabled
+            _log.Log(enabled
                 ? $"Automatic playlist swap on: every {FormatInterval(AutoSwapInterval)}, the next one at {NextSwapUtc:u}."
                 : $"Automatic playlist swap off (interval {FormatInterval(AutoSwapInterval)}).");
             AutoSwapChanged?.Invoke(this, EventArgs.Empty);
@@ -423,7 +293,7 @@ namespace YouTubeVideoPlayer.Playlists
                 throw;
             }
 
-            Logger.Log(random ? "The next playlist is picked at random." : "The playlists take turns in the order of the list.");
+            _log.Log(random ? "The next playlist is picked at random." : "The playlists take turns in the order of the list.");
             AutoSwapChanged?.Invoke(this, EventArgs.Empty);
         }
 
@@ -431,40 +301,13 @@ namespace YouTubeVideoPlayer.Playlists
         /// The playlists a swap can go to, in list order from the one after the selected playlist (after "All playlists"
         /// from the first one): every other playlist except those that could not be loaded and those without videos.
         /// </summary>
-        public IReadOnlyList<PlaylistInfo> GetSwapCandidates()
-        {
-            var candidates = new List<PlaylistInfo>();
-            var start = SelectedKey == null ? -1 : _playlists.FindIndex(p => p.Key == SelectedKey);
-            for (var step = 1; step <= _playlists.Count; step++)
-            {
-                var playlist = _playlists[(start + step + _playlists.Count) % _playlists.Count];
-                if (playlist.Key != SelectedKey && IsPlayable(playlist))
-                    candidates.Add(playlist);
-            }
-
-            return candidates;
-        }
+        public IReadOnlyList<PlaylistInfo> GetSwapCandidates() => SwapPlanner.GetSwapCandidates(_playlists, SelectedKey);
 
         /// <summary>
         /// The playlist that comes next: the first of <see cref="GetSwapCandidates"/> (the next one in the list), or a
         /// random one of them with <see cref="RandomSwapOrder"/>. <c>null</c> if no other playlist can be played.
         /// </summary>
-        public PlaylistInfo? GetNextPlaylist()
-        {
-            var candidates = GetSwapCandidates();
-            if (candidates.Count == 0)
-                return null;
-
-            return RandomSwapOrder ? candidates[_random.Next(candidates.Count)] : candidates[0];
-        }
-
-        /// <summary>Loaded with videos, or still to be loaded (a failed playlist and an empty one are not).</summary>
-        private static bool IsPlayable(PlaylistInfo playlist) => playlist.HasValidId && playlist.State switch
-        {
-            PlaylistLoadState.Loaded => playlist.VideoIds.Count > 0,
-            PlaylistLoadState.Failed => false,
-            _ => true
-        };
+        public PlaylistInfo? GetNextPlaylist() => SwapPlanner.GetNextPlaylist(_playlists, SelectedKey, RandomSwapOrder, _random);
 
         /// <summary>
         /// Switches to <see cref="GetNextPlaylist"/>. With <paramref name="keepCurrentVideo"/> (the automatic swap) the
@@ -544,7 +387,7 @@ namespace YouTubeVideoPlayer.Playlists
             if (playlistKey != null)
             {
                 playlist = Find(playlistKey) ?? throw new InvalidOperationException("The playlist no longer exists.");
-                await EnsureLoadedAsync(playlist);
+                await _loader.EnsureLoadedAsync(playlist);
 
                 // It may have been removed while it was loading.
                 if (!_playlists.Contains(playlist))
@@ -578,23 +421,23 @@ namespace YouTubeVideoPlayer.Playlists
         /// <summary>Looks up a playlist link on YouTube (used to pre-fill the name when adding a playlist).</summary>
         public async Task<YouTubePlaylistDetails> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken)
         {
-            var playlistId = TryParsePlaylistId(url)
+            var playlistId = YouTubeLinks.TryParsePlaylistId(url)
                 ?? throw new ArgumentException("This is not a valid YouTube playlist link.", nameof(url));
 
-            var title = await Task.Run(() => _youtube.GetPlaylistTitleAsync(playlistId.Value, cancellationToken), cancellationToken);
-            return new YouTubePlaylistDetails(playlistId.Value, title, NormalizeUrl(playlistId));
+            var title = await Task.Run(() => _youtube.GetPlaylistTitleAsync(playlistId, cancellationToken), cancellationToken);
+            return new YouTubePlaylistDetails(playlistId, title, YouTubeLinks.Playlist(playlistId));
         }
 
         /// <summary>Adds a playlist and downloads its video IDs right away.</summary>
         public async Task<PlaylistInfo> AddAsync(string title, string url)
         {
-            var playlistId = TryParsePlaylistId(url)
+            var playlistId = YouTubeLinks.TryParsePlaylistId(url)
                 ?? throw new ArgumentException("This is not a valid YouTube playlist link.", nameof(url));
 
-            if (Contains(playlistId.Value))
+            if (Contains(playlistId))
                 throw new InvalidOperationException("This playlist is already in the list.");
 
-            var entry = new PlaylistEntry { Title = title.Trim(), Url = NormalizeUrl(playlistId) };
+            var entry = new PlaylistEntry { Title = title.Trim(), Url = YouTubeLinks.Playlist(playlistId) };
             _library.Playlists.Add(entry);
             try
             {
@@ -613,7 +456,7 @@ namespace YouTubeVideoPlayer.Playlists
 
             // A previously removed playlist may still have a stale cache file.
             _cache.Delete(playlist.Key);
-            await EnsureLoadedAsync(playlist);
+            await _loader.EnsureLoadedAsync(playlist);
 
             if (SelectedKey == null)
                 RebuildPool(selectionChanged: false);
@@ -686,7 +529,7 @@ namespace YouTubeVideoPlayer.Playlists
                 SelectedKey = null;
 
             if (swapTurnedOff)
-                Logger.Log("Automatic playlist swap disabled: fewer than two playlists are left.");
+                _log.Log("Automatic playlist swap disabled: fewer than two playlists are left.");
 
             PlaylistsChanged?.Invoke(this, EventArgs.Empty);
 
@@ -728,14 +571,14 @@ namespace YouTubeVideoPlayer.Playlists
         private async Task<PlaylistUpdateResult> UpdateCoreAsync(PlaylistInfo playlist)
         {
             // Let a load that is still running finish first, so the playlist is not downloaded twice at once.
-            if (_loadTasks.TryGetValue(playlist.Key, out var running))
+            if (_loader.RunningLoad(playlist.Key) is { } running)
             {
                 try { await running; }
                 catch { /* the update below retries anyway */ }
             }
 
             var previousIds = new HashSet<string>(playlist.VideoIds);
-            await StartTrackedLoad(playlist, forceDownload: true);
+            await _loader.DownloadAgainAsync(playlist);
 
             if (SelectedKey == null || SelectedKey == playlist.Key)
                 RebuildPool(selectionChanged: false);
@@ -755,152 +598,11 @@ namespace YouTubeVideoPlayer.Playlists
                 if (!_playlists.Contains(playlist) || playlist.State is PlaylistLoadState.Loaded or PlaylistLoadState.Failed)
                     continue;
 
-                if (await TryEnsureLoadedAsync(playlist) && SelectedKey == null)
+                if (await _loader.TryEnsureLoadedAsync(playlist) && SelectedKey == null)
                     RebuildPool(selectionChanged: false);
             }
 
-            Logger.Log($"Background playlist loading finished ({_playlists.Count(p => p.State == PlaylistLoadState.Loaded)}/{_playlists.Count} loaded).");
-        }
-
-        private async Task<bool> TryEnsureLoadedAsync(PlaylistInfo playlist)
-        {
-            try
-            {
-                await EnsureLoadedAsync(playlist);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Loading playlist '{playlist.Title}' failed.", ex);
-                return false;
-            }
-        }
-
-        /// <summary>Loads the playlist from cache or YouTube, reusing a load that is already running.</summary>
-        private Task EnsureLoadedAsync(PlaylistInfo playlist)
-        {
-            if (playlist.State == PlaylistLoadState.Loaded)
-                return Task.CompletedTask;
-
-            if (_loadTasks.TryGetValue(playlist.Key, out var running))
-                return running;
-
-            return StartTrackedLoad(playlist, forceDownload: false);
-        }
-
-        /// <summary>Starts a load and registers it in <see cref="_loadTasks"/> until it completes.</summary>
-        private Task StartTrackedLoad(PlaylistInfo playlist, bool forceDownload)
-        {
-            var task = LoadCoreAsync(playlist, forceDownload);
-            _loadTasks[playlist.Key] = task;
-            _ = RemoveWhenDoneAsync(playlist.Key, task);
-            return task;
-        }
-
-        private async Task RemoveWhenDoneAsync(string playlistKey, Task task)
-        {
-            try
-            {
-                await task;
-            }
-            catch
-            {
-                // Observed and handled by whoever awaits the load.
-            }
-
-            if (_loadTasks.TryGetValue(playlistKey, out var current) && current == task)
-                _loadTasks.Remove(playlistKey);
-        }
-
-        private async Task LoadCoreAsync(PlaylistInfo playlist, bool forceDownload)
-        {
-            if (!playlist.HasValidId)
-            {
-                playlist.State = PlaylistLoadState.Failed;
-                playlist.Error = "Not a valid YouTube playlist link.";
-                PlaylistsChanged?.Invoke(this, EventArgs.Empty);
-                throw new InvalidOperationException($"'{playlist.Url}' is not a valid YouTube playlist link.");
-            }
-
-            var previousState = playlist.State;
-            playlist.State = PlaylistLoadState.Loading;
-            playlist.Error = null;
-            PlaylistsChanged?.Invoke(this, EventArgs.Empty);
-
-            try
-            {
-                PlaylistCacheData? data = null;
-                if (!forceDownload)
-                    data = await Task.Run(() => _cache.TryRead(playlist.Key));
-
-                if (data == null)
-                {
-                    Logger.Log($"Downloading video IDs of playlist '{playlist.Title}' ({playlist.Key})...");
-                    data = await Task.Run(() => DownloadAsync(playlist.Key, playlist.Title));
-
-                    // YouTube sometimes answers with nothing at all (a consent or region page, a playlist that was made
-                    // private). That must not replace a list that works: the update fails and the old list stays.
-                    if (data.VideoIds.Count == 0 && playlist.VideoIds.Count > 0)
-                    {
-                        throw new InvalidOperationException(
-                            $"YouTube returned no videos for \"{playlist.Title}\". Its {playlist.VideoIds.Count} known videos are kept.");
-                    }
-
-                    // The playlist may have been removed while it was downloading. A playlist without videos is not
-                    // cached, so the next start asks YouTube again instead of remembering an empty answer.
-                    if (data.VideoIds.Count > 0 && _playlists.Contains(playlist))
-                        await TryWriteCacheAsync(data);
-
-                    Logger.Log($"Downloaded {data.VideoIds.Count} video IDs of playlist '{playlist.Title}'.");
-                }
-
-                playlist.VideoIds = data.VideoIds;
-                playlist.FetchedAtUtc = data.FetchedAtUtc;
-                playlist.State = PlaylistLoadState.Loaded;
-            }
-            catch (Exception ex)
-            {
-                playlist.Error = ex.Message;
-
-                // A failed update keeps the previously loaded video IDs usable.
-                playlist.State = previousState == PlaylistLoadState.Loaded && playlist.VideoIds.Count > 0
-                    ? PlaylistLoadState.Loaded
-                    : PlaylistLoadState.Failed;
-                throw;
-            }
-            finally
-            {
-                PlaylistsChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
-
-        /// <summary>The cache only saves a download the next time; failing to write it must not lose the download.</summary>
-        private async Task TryWriteCacheAsync(PlaylistCacheData data)
-        {
-            try
-            {
-                await Task.Run(() => _cache.Write(data));
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Could not cache the video IDs of playlist '{data.Title}'. They are downloaded again next time.", ex);
-            }
-        }
-
-        private async Task<PlaylistCacheData> DownloadAsync(string playlistId, string title)
-        {
-            var downloaded = await _youtube.GetPlaylistVideoIdsAsync(playlistId, CancellationToken.None);
-
-            // Keep the playlist order, but drop videos that appear more than once.
-            var ids = downloaded.Distinct(StringComparer.Ordinal).ToList();
-
-            return new PlaylistCacheData
-            {
-                PlaylistId = playlistId,
-                Title = title,
-                FetchedAtUtc = DateTime.UtcNow,
-                VideoIds = ids
-            };
+            _log.Log($"Background playlist loading finished ({_playlists.Count(p => p.State == PlaylistLoadState.Loaded)}/{_playlists.Count} loaded).");
         }
 
         private void RebuildPool(bool selectionChanged, bool keepCurrentVideo = false)
@@ -939,7 +641,7 @@ namespace YouTubeVideoPlayer.Playlists
             }
             catch (Exception ex)
             {
-                Logger.Log("Saving playlists.json failed.", ex);
+                _log.Log("Saving playlists.json failed.", ex);
                 throw;
             }
         }
@@ -951,22 +653,16 @@ namespace YouTubeVideoPlayer.Playlists
             if (string.IsNullOrWhiteSpace(url))
                 return null;
 
-            var key = TryParsePlaylistId(url)?.Value ?? url;
+            var key = YouTubeLinks.TryParsePlaylistId(url) ?? url;
             return Find(key);
         }
 
         private static PlaylistInfo CreateInfo(PlaylistEntry entry)
         {
-            var playlistId = TryParsePlaylistId(entry.Url);
+            var playlistId = YouTubeLinks.TryParsePlaylistId(entry.Url);
             return playlistId != null
-                ? new PlaylistInfo(entry, playlistId.Value.Value, hasValidId: true)
+                ? new PlaylistInfo(entry, playlistId, hasValidId: true)
                 : new PlaylistInfo(entry, entry.Url, hasValidId: false);
         }
-
-        public static PlaylistId? TryParsePlaylistId(string? url) =>
-            string.IsNullOrWhiteSpace(url) ? null : PlaylistId.TryParse(url.Trim());
-
-        private static string NormalizeUrl(PlaylistId playlistId) =>
-            $"https://www.youtube.com/playlist?list={playlistId.Value}";
     }
 }

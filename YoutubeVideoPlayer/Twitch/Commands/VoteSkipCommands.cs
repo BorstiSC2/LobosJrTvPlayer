@@ -10,9 +10,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class VoteSkipCommand : IChatCommand
     {
-        private readonly VoteSkipManager _voteSkip;
+        private readonly ISkipVote _voteSkip;
 
-        public VoteSkipCommand(VoteSkipManager voteSkip, TimeSpan cooldown)
+        public VoteSkipCommand(ISkipVote voteSkip, TimeSpan cooldown)
         {
             _voteSkip = voteSkip;
             Cooldown = cooldown;
@@ -27,15 +27,15 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         public TimeSpan Cooldown { get; }
 
-        public Task<string?> ExecuteAsync(ChatCommandContext context) => Task.FromResult(_voteSkip.Start(context));
+        public Task<string?> ExecuteAsync(ChatCommandContext context) => Task.FromResult(_voteSkip.Start(ChatUser.From(context)));
     }
 
     /// <summary><c>!skip</c> (everyone): a ballot for skipping in a running <c>!voteskip</c> vote. Does nothing otherwise.</summary>
     public sealed class SkipBallotCommand : IChatCommand
     {
-        private readonly VoteSkipManager _voteSkip;
+        private readonly ISkipVote _voteSkip;
 
-        public SkipBallotCommand(VoteSkipManager voteSkip) => _voteSkip = voteSkip;
+        public SkipBallotCommand(ISkipVote voteSkip) => _voteSkip = voteSkip;
 
         public string Name => "skip";
 
@@ -50,7 +50,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         public Task<string?> ExecuteAsync(ChatCommandContext context)
         {
-            _voteSkip.Vote(context, skip: true);
+            _voteSkip.Vote(ChatUser.From(context), skip: true);
             return Task.FromResult<string?>(null);
         }
     }
@@ -58,9 +58,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary><c>!stay</c> (everyone): a ballot for staying in a running <c>!voteskip</c> vote. Does nothing otherwise.</summary>
     public sealed class StayBallotCommand : IChatCommand
     {
-        private readonly VoteSkipManager _voteSkip;
+        private readonly ISkipVote _voteSkip;
 
-        public StayBallotCommand(VoteSkipManager voteSkip) => _voteSkip = voteSkip;
+        public StayBallotCommand(ISkipVote voteSkip) => _voteSkip = voteSkip;
 
         public string Name => "stay";
 
@@ -75,7 +75,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         public Task<string?> ExecuteAsync(ChatCommandContext context)
         {
-            _voteSkip.Vote(context, skip: false);
+            _voteSkip.Vote(ChatUser.From(context), skip: false);
             return Task.FromResult<string?>(null);
         }
     }
@@ -88,13 +88,11 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     {
         internal const string NoVoteMessage = "No vote is running right now.";
 
-        private readonly SkipVoteManager _votes;
-        private readonly VoteSkipManager? _voteSkip;
+        private readonly IVoteRegistry _votes;
 
-        public VoteInfoCommand(SkipVoteManager votes, VoteSkipManager? voteSkip, TimeSpan cooldown)
+        public VoteInfoCommand(IVoteRegistry votes, TimeSpan cooldown)
         {
             _votes = votes;
-            _voteSkip = voteSkip;
             Cooldown = cooldown;
         }
 
@@ -108,6 +106,6 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         public TimeSpan Cooldown { get; }
 
         public Task<string?> ExecuteAsync(ChatCommandContext context) =>
-            Task.FromResult<string?>(_voteSkip?.DescribeForChat() ?? _votes.DescribeForChat() ?? NoVoteMessage);
+            Task.FromResult<string?>(_votes.DescribeForChat() ?? NoVoteMessage);
     }
 }

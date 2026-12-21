@@ -9,7 +9,7 @@ public class TwitchSettingsTests
     {
         using var dir = new TempDirectory();
         File.WriteAllText(dir.File(TwitchSettings.FileName), json);
-        return TwitchSettings.Load(dir.Path);
+        return TwitchSettings.Load(TestLog.Null, dir.Path);
     }
 
     /// <summary>A version 2 file with only the given sections.</summary>
@@ -20,7 +20,7 @@ public class TwitchSettingsTests
     {
         using var dir = new TempDirectory();
 
-        Assert.Null(TwitchSettings.Load(dir.Path));
+        Assert.Null(TwitchSettings.Load(TestLog.Null, dir.Path));
     }
 
     [Theory]
@@ -188,7 +188,7 @@ public class TwitchSettingsTests
         File.Copy(example, path);
         var before = File.ReadAllBytes(path);
 
-        var settings = TwitchSettings.Load(dir.Path)!;
+        var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
         Assert.True(settings.IsComplete);
         Assert.True(settings.UsesAppSignIn);
@@ -236,7 +236,7 @@ public class TwitchSettingsTests
         File.WriteAllText(path, Version1File);
         var original = File.ReadAllBytes(path);
 
-        var settings = TwitchSettings.Load(dir.Path)!;
+        var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
         Assert.Equal(original, File.ReadAllBytes(dir.File("twitchsettings.v1.json.bak")));
         var written = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
@@ -248,7 +248,7 @@ public class TwitchSettingsTests
         AssertMigratedValues(settings);
 
         // The new file loads to the same settings, without another migration.
-        var again = TwitchSettings.Load(dir.Path)!;
+        var again = TwitchSettings.Load(TestLog.Null, dir.Path)!;
         AssertMigratedValues(again);
         Assert.Equal(2, Directory.GetFiles(dir.Path).Length);
     }
@@ -299,7 +299,7 @@ public class TwitchSettingsTests
         File.WriteAllText(dir.File("twitchsettings.v1.json.bak"), "earlier");
         File.WriteAllText(dir.File(TwitchSettings.FileName), Version1File);
 
-        TwitchSettings.Load(dir.Path);
+        TwitchSettings.Load(TestLog.Null, dir.Path);
 
         Assert.Equal("earlier", File.ReadAllText(dir.File("twitchsettings.v1.json.bak")));
         var second = Assert.Single(Directory.GetFiles(dir.Path, "twitchsettings.v1-*.json.bak"));
@@ -315,7 +315,7 @@ public class TwitchSettingsTests
         File.SetAttributes(path, FileAttributes.ReadOnly);
         try
         {
-            var settings = TwitchSettings.Load(dir.Path)!;
+            var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
             AssertMigratedValues(settings);
             Assert.Equal(Version1File, File.ReadAllText(path));
@@ -334,7 +334,7 @@ public class TwitchSettingsTests
         const string json = """{ "version": 99, "vodChannel": "lobosjr", "autoVote": { "leadTimeSeconds": 600 }, "future": true }""";
         File.WriteAllText(path, json);
 
-        var settings = TwitchSettings.Load(dir.Path)!;
+        var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
         Assert.Equal("lobosjr", settings.VodChannel);
         Assert.Equal(600, settings.AutoVote.LeadTimeSeconds);
@@ -363,7 +363,7 @@ public class TwitchSettingsTests
             { "version": 2, "channel": "LobosJr", "autoVote": { "leadTimeSeconds": 600 }, "_note": "mine" }
             """);
 
-        var settings = TwitchSettings.Load(dir.Path)!;
+        var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
         var written = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
         AssertEverySetting(written);
@@ -379,7 +379,7 @@ public class TwitchSettingsTests
         Assert.Single(Directory.GetFiles(dir.Path)); // nothing is lost, so no backup
 
         var before = File.ReadAllBytes(path);
-        TwitchSettings.Load(dir.Path);
+        TwitchSettings.Load(TestLog.Null, dir.Path);
         Assert.Equal(before, File.ReadAllBytes(path)); // complete now: not written again
     }
 
@@ -393,7 +393,7 @@ public class TwitchSettingsTests
         File.SetAttributes(path, FileAttributes.ReadOnly);
         try
         {
-            var settings = TwitchSettings.Load(dir.Path)!;
+            var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
             Assert.Equal(300, settings.AutoVote.DurationSeconds);
             Assert.Equal(json, File.ReadAllText(path));

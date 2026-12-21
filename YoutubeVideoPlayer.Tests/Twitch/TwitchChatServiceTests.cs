@@ -30,7 +30,7 @@ public class TwitchChatServiceTests
 
         public Tokens(bool signedIn)
         {
-            Store = new TwitchTokenStore(_dir.Path);
+            Store = new TwitchTokenStore(TestLog.Null, _dir.Path);
             if (signedIn)
             {
                 Store.Save(new TwitchToken
@@ -47,7 +47,7 @@ public class TwitchChatServiceTests
                 .Returns(new TokenValidation("lobosbot", "4711", TimeSpan.FromHours(3), Array.Empty<string>()));
             Auth.RefreshAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(new TokenResponse("acc-2", "ref-2", TimeSpan.FromHours(4), Array.Empty<string>()));
-            Manager = new TwitchTokenManager(Auth, Store, timeProvider: Time);
+            Manager = new TwitchTokenManager(TestLog.Null, Auth, Store, timeProvider: Time);
         }
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
@@ -88,7 +88,7 @@ public class TwitchChatServiceTests
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new TwitchChatService(ManualSettings, null, Chat.Client()));
+            Assert.Throws<InvalidOperationException>(() => new TwitchChatService(TestLog.Null, ManualSettings, null, Chat.Client()));
         }
         finally
         {
@@ -102,7 +102,7 @@ public class TwitchChatServiceTests
     public void ManualToken_ConnectsWithTheConfiguredCredentials() => UiContext.Run(async () =>
     {
         var client = Chat.Client();
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         var states = new List<TwitchConnectionState>();
         chat.StateChanged += (_, s) => states.Add(s);
 
@@ -124,7 +124,7 @@ public class TwitchChatServiceTests
     public void ManualToken_ARejectedLoginIsReportedAndStays() => UiContext.Run(async () =>
     {
         var client = Chat.Client();
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         await chat.StartAsync();
 
         IncorrectLogin(client);
@@ -140,7 +140,7 @@ public class TwitchChatServiceTests
     {
         var client = Chat.Client();
         client.ConnectAsync().Returns(Task.FromException<bool>(new InvalidOperationException("no network")));
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
 
         await chat.StartAsync();
 
@@ -166,7 +166,7 @@ public class TwitchChatServiceTests
         var time = new FakeTimeProvider();
         var client = Chat.Client();
         client.ConnectAsync().Returns(false);
-        var chat = new TwitchChatService(ManualSettings, null, client, time);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client, time);
 
         await chat.StartAsync();
 
@@ -191,7 +191,7 @@ public class TwitchChatServiceTests
         var time = new FakeTimeProvider();
         var client = Chat.Client();
         client.ConnectAsync().Returns(Task.FromException<bool>(new InvalidOperationException("no network")));
-        var chat = new TwitchChatService(ManualSettings, null, client, time);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client, time);
         await chat.StartAsync();
         client.ConnectAsync().Returns(true);
 
@@ -206,7 +206,7 @@ public class TwitchChatServiceTests
         var time = new FakeTimeProvider();
         var client = Chat.Client();
         client.ConnectAsync().Returns(false);
-        var chat = new TwitchChatService(ManualSettings, null, client, time);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client, time);
         await chat.StartAsync();
 
         var attempts = 1;
@@ -231,7 +231,7 @@ public class TwitchChatServiceTests
         var settings = new TwitchSettings { VodChannel = "lobosjr", SignIn = { BotLogin = "ab", OAuthToken = "oauth:x" } };
         var time = new FakeTimeProvider();
         var client = Chat.Client();
-        var chat = new TwitchChatService(settings, null, client, time);
+        var chat = new TwitchChatService(TestLog.Null, settings, null, client, time);
 
         await chat.StartAsync();
         time.Advance(TwitchChatService.MaxReconnectDelay);
@@ -248,7 +248,7 @@ public class TwitchChatServiceTests
         var time = new FakeTimeProvider();
         var client = Chat.Client();
         client.ConnectAsync().Returns(false);
-        var chat = new TwitchChatService(ManualSettings, null, client, time);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client, time);
         await chat.StartAsync();
 
         await chat.DisposeAsync();
@@ -265,7 +265,7 @@ public class TwitchChatServiceTests
         var time = new FakeTimeProvider();
         var transport = new FakeChatTransport { AcceptConnections = false };
         var client = new TwitchClient(transport, ClientProtocol.WebSocket, null!, null!);
-        var chat = new TwitchChatService(ManualSettings, null, client, time);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client, time);
 
         await chat.StartAsync();
         Assert.Equal(TwitchConnectionState.Disconnected, chat.State);
@@ -285,7 +285,7 @@ public class TwitchChatServiceTests
     public void ConnectionStates_FollowTheClient() => UiContext.Run(async () =>
     {
         var client = Chat.Client();
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         await chat.StartAsync();
         Joined(client);
         await Async.SettleAsync();
@@ -309,7 +309,7 @@ public class TwitchChatServiceTests
     public void SendMessage_OnlyWhileConnected() => UiContext.Run(async () =>
     {
         var client = Chat.Client();
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         await chat.StartAsync();
 
         await chat.SendMessageAsync("too early");
@@ -326,7 +326,7 @@ public class TwitchChatServiceTests
     {
         var client = Chat.Client();
         client.SendMessageAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(Task.FromException(new Exception("rate limited")));
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         await chat.StartAsync();
         Joined(client);
         await Async.SettleAsync();
@@ -342,7 +342,7 @@ public class TwitchChatServiceTests
     public void Connected_PostsTheInitialMessage_AndAReconnectMessageAfterALostConnection() => UiContext.Run(async () =>
     {
         var client = Chat.Client();
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         await chat.StartAsync();
 
         Joined(client);
@@ -366,7 +366,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync();
         Joined(client);
         await WaitForMessageAsync(client, TwitchChatService.ConnectedMessage);
@@ -388,7 +388,7 @@ public class TwitchChatServiceTests
     {
         var time = new FakeTimeProvider();
         var client = Chat.Client();
-        var chat = new TwitchChatService(ManualSettings, null, client, time);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client, time);
         await chat.StartAsync();
         Joined(client);
         await WaitForMessageAsync(client, TwitchChatService.ConnectedMessage);
@@ -421,7 +421,7 @@ public class TwitchChatServiceTests
     public void Dispose_WhileNotConnected_SaysNothing() => UiContext.Run(async () =>
     {
         var client = Chat.Client();
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         await chat.StartAsync();
 
         await chat.DisposeAsync();
@@ -434,7 +434,7 @@ public class TwitchChatServiceTests
     {
         var client = Chat.Client();
         client.IsConnected.Returns(true);
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         var states = 0;
         chat.StateChanged += (_, _) => states++;
 
@@ -457,7 +457,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: false);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
 
         await chat.StartAsync();
 
@@ -471,7 +471,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
 
         await chat.StartAsync();
 
@@ -488,7 +488,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync();
         Joined(client);
         await WaitForMessageAsync(client, TwitchChatService.ConnectedMessage);
@@ -516,7 +516,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync();
         Joined(client);
         await WaitForMessageAsync(client, TwitchChatService.ConnectedMessage);
@@ -537,7 +537,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
 
         await chat.StartAsync();
         await Async.SettleAsync();
@@ -552,7 +552,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync(); // never joined (e.g. the login was rejected), so TwitchLib still has the channel queued
         client.IsConnected.Returns(true);
         client.ClearReceivedCalls();
@@ -572,7 +572,7 @@ public class TwitchChatServiceTests
         using var tokens = new Tokens(signedIn: true);
         var transport = new FakeChatTransport();
         var client = new TwitchClient(transport, ClientProtocol.WebSocket, null!, null!);
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
 
         await chat.StartAsync();
         await transport.WelcomeAsync("lobosbot");
@@ -594,7 +594,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync();
 
         IncorrectLogin(client);
@@ -613,7 +613,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync();
 
         IncorrectLogin(client);
@@ -632,7 +632,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync();
         client.IsConnected.Returns(true);
         tokens.Auth.RefreshAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<TokenResponse>(new TwitchAuthRejectedException("revoked")));
@@ -652,7 +652,7 @@ public class TwitchChatServiceTests
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
         client.ConnectAsync().Returns(false);
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client, tokens.Time);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client, tokens.Time);
         await chat.StartAsync();
         Assert.Equal(TwitchConnectionState.Disconnected, chat.State);
         client.ConnectAsync().Returns(true);
@@ -675,7 +675,7 @@ public class TwitchChatServiceTests
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
         client.ConnectAsync().Returns(false);
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client, tokens.Time);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client, tokens.Time);
         await chat.StartAsync();
         tokens.Auth.RefreshAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<TokenResponse>(new TwitchAuthRejectedException("revoked")));
 
@@ -693,7 +693,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        _ = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        _ = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
 
         await tokens.Manager.InitializeAsync();
         await tokens.Manager.RefreshAsync();
@@ -707,7 +707,7 @@ public class TwitchChatServiceTests
     {
         using var tokens = new Tokens(signedIn: true);
         var client = Chat.Client();
-        var chat = new TwitchChatService(AppSignInSettings, tokens.Manager, client);
+        var chat = new TwitchChatService(TestLog.Null, AppSignInSettings, tokens.Manager, client);
         await chat.StartAsync();
         await chat.DisposeAsync();
         client.ClearReceivedCalls();
@@ -734,7 +734,7 @@ public class TwitchChatServiceTests
     {
         var client = new TwitchClient();
         client.Initialize(new ConnectionCredentials("lobosbot", "oauth:x"), "lobosjr");
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         var received = new List<ChatCommandContext>();
         chat.CommandReceived += (_, c) => received.Add(c);
 
@@ -766,7 +766,7 @@ public class TwitchChatServiceTests
     {
         var client = new TwitchClient();
         client.Initialize(new ConnectionCredentials("lobosbot", "oauth:x"), "lobosjr");
-        var chat = new TwitchChatService(ManualSettings, null, client);
+        var chat = new TwitchChatService(TestLog.Null, ManualSettings, null, client);
         var received = new List<ChatMessageInfo>();
         chat.MessageReceived += (_, m) => received.Add(m);
 

@@ -18,7 +18,7 @@ public class PlaylistAnnouncerTests
             Chat = TestSupport.Chat.Channel(out var sent);
             Chat.IsConnected.Returns(connected);
             Sent = sent;
-            Announcer = new PlaylistAnnouncer(Chat, Manager, Playback);
+            Announcer = new PlaylistAnnouncer(TestLog.Null, Chat, Manager, Playback);
         }
 
         public static async Task<Setup> CreateAsync(bool connected = true)

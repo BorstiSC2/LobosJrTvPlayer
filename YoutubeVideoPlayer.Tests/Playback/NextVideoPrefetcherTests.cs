@@ -24,7 +24,7 @@ public class NextVideoPrefetcherTests
             });
             YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => Task.FromResult(Resolve(call.ArgAt<string>(0))));
-            Prefetcher = new NextVideoPrefetcher(YouTube, Source, () => Queued, Time);
+            Prefetcher = new NextVideoPrefetcher(TestLog.Null, YouTube, Source, () => Queued, Time);
         }
 
         public FakeTimeProvider Time { get; } = new();

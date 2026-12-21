@@ -28,8 +28,9 @@ public class VideoPlayerFormTests
     {
         public TestableForm(PlaybackManager playback, PlaylistManager playlists, AppCoordinator coordinator,
             TwitchChatService? twitch, TwitchTokenManager? tokens, string botName, AutoVoteManager? autoVote = null,
-            IReadOnlyList<IVoteDisplay>? voteDisplays = null, NowPlayingSchedule? nowPlaying = null, AvatarSet? avatars = null)
-            : base(playback, playlists, coordinator, null, twitch, tokens, botName, autoVote, voteDisplays, nowPlaying, avatars)
+            IReadOnlyList<IVoteDisplay>? voteDisplays = null, NowPlayingSchedule? nowPlaying = null, AvatarSet? avatars = null,
+            Func<string?, Form>? youtubeSignIn = null)
+            : base(TestLog.Null, playback, playlists, coordinator, null, twitch, tokens, botName, autoVote, voteDisplays, nowPlaying, avatars, youtubeSignIn)
         {
         }
 
@@ -40,33 +41,33 @@ public class VideoPlayerFormTests
     private sealed class App : IDisposable
     {
         public App(ITwitchClient? twitchClient = null, TwitchTokenManager? tokens = null, TwitchSettings? twitchSettings = null,
-            PlaylistSetup? playlists = null, AvatarSet? avatars = null)
+            PlaylistSetup? playlists = null, AvatarSet? avatars = null, Func<string?, Form>? youtubeSignIn = null)
         {
             Playlists = playlists ?? new PlaylistSetup().WithPlaylist(IdA, "A", selected: true).WithCache(IdA, "a1", "a2");
             Playlists.YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => PlaybackSetup.Resolved(call.ArgAt<string>(0)));
             PlaylistManager = Playlists.Create();
-            Playback = new PlaybackManager(Playlists.YouTube, PlaylistManager, Player, Time);
+            Playback = new PlaybackManager(TestLog.Null, Playlists.YouTube, PlaylistManager, Player, Time);
             if (twitchClient != null)
             {
-                Twitch = new TwitchChatService(
+                Twitch = new TwitchChatService(TestLog.Null, 
                     twitchSettings ?? new TwitchSettings { VodChannel = "lobosjr", SignIn = { BotLogin = "lobosbot", OAuthToken = "oauth:x" } },
                     tokens, twitchClient);
             }
 
             if (Twitch != null)
             {
-                Votes = new SkipVoteManager(Twitch, Playback, PlaylistManager, Playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time);
-                VoteSkip = new VoteSkipManager(
+                Votes = new SkipVoteManager(TestLog.Null, Twitch, Playback, PlaylistManager, Playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time);
+                VoteSkip = new VoteSkipManager(TestLog.Null, 
                     Twitch, Playback, Votes, () => 1, TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(30), 75, Time);
-                AutoVote = new AutoVoteManager(Twitch, Playback, Votes, Time, isOtherVoteRunning: () => VoteSkip.IsRunning);
+                AutoVote = new AutoVoteManager(TestLog.Null, Twitch, Playback, Votes, Time, isOtherVoteRunning: () => VoteSkip.IsRunning);
             }
 
-            Coordinator = new AppCoordinator(Playback, PlaylistManager, Twitch);
+            Coordinator = new AppCoordinator(TestLog.Null, Playback, PlaylistManager, PlaylistManager, Twitch);
             NowPlaying = new NowPlayingSchedule(Playback, Time);
             Form = new TestableForm(
                 Playback, PlaylistManager, Coordinator, Twitch, tokens, "lobosbot", AutoVote,
-                Votes == null ? null : new IVoteDisplay[] { VoteSkip!, Votes }, NowPlaying, avatars);
+                Votes == null ? null : new IVoteDisplay[] { VoteSkip!, Votes }, NowPlaying, avatars, youtubeSignIn);
         }
 
         public PlaylistSetup Playlists { get; }
@@ -153,6 +154,70 @@ public class VideoPlayerFormTests
             Playlists.Dispose();
         }
     }
+
+    #region YouTube sign-in (prototype)
+
+    /// <summary>Stands in for the sign-in window: invisible, and records why it was opened.</summary>
+    private sealed class SignInWindows
+    {
+        public List<string?> Reasons { get; } = new();
+
+        public Form Create(string? reason)
+        {
+            Reasons.Add(reason);
+            return new Form
+            {
+                ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-32000, -32000),
+                Opacity = 0
+            };
+        }
+    }
+
+    [Fact]
+    public void WithoutTheAppsSignIn_ThereIsNoSignInButton() => UiContext.Run(() =>
+    {
+        using var app = new App();
+
+        Assert.DoesNotContain(app.Form.All<Button>(), b => b.Text == "YouTube sign-in");
+        app.Form.OfferYouTubeSignIn("YouTube asks."); // does nothing
+        return Task.CompletedTask;
+    }, sta: true);
+
+    [Fact]
+    public void TheSignInButton_OpensTheWindow_AndOnlyOneAtATime() => UiContext.Run(async () =>
+    {
+        var windows = new SignInWindows();
+        using var app = new App(youtubeSignIn: windows.Create);
+        await app.ShowAsync();
+
+        app.Form.Button("YouTube sign-in").PerformClick();
+        app.Form.Button("YouTube sign-in").PerformClick();
+
+        Assert.Equal(new string?[] { null }, windows.Reasons);
+        Assert.Single(app.Form.OwnedForms);
+    }, sta: true);
+
+    [Fact]
+    public void WhenYouTubeAsks_TheWindowOpensByItself_OnceTheWindowIsUp_AndOnlyOnce() => UiContext.Run(async () =>
+    {
+        var windows = new SignInWindows();
+        using var app = new App(youtubeSignIn: windows.Create);
+
+        app.Form.OfferYouTubeSignIn("YouTube asks this connection to sign in.");
+        Assert.Empty(windows.Reasons); // the player is not up yet
+        await app.ShowAsync();
+        await Async.WaitUntilAsync(() => windows.Reasons.Count == 1);
+
+        app.Form.OwnedForms.Single().Close();
+        app.Form.OfferYouTubeSignIn("YouTube asks this connection to sign in.");
+        await Async.SettleAsync();
+
+        Assert.Equal(new string?[] { "YouTube asks this connection to sign in." }, windows.Reasons);
+    }, sta: true);
+
+    #endregion
 
     #region Keyboard
 
@@ -688,7 +753,7 @@ public class VideoPlayerFormTests
     [Fact]
     public void WithThePictures_TheOverlaysShowTheWolves_AndTheVolumeKeepsItsIcon() => UiContext.Run(async () =>
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder);
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder);
         using var app = VoteApp(avatars);
         await app.ShowAsync();
 
@@ -718,7 +783,7 @@ public class VideoPlayerFormTests
             File.Copy(file, Path.Combine(dir.Path, Path.GetFileName(file)));
         using (var ok = new Bitmap(64, 64))
             ok.Save(dir.File("ok.png"), System.Drawing.Imaging.ImageFormat.Png);
-        using var avatars = AvatarSet.Load(dir.Path);
+        using var avatars = AvatarSet.Load(TestLog.Null, dir.Path);
         Assert.NotNull(avatars.Ok);
 
         using var app = new App(avatars: avatars);
@@ -738,7 +803,7 @@ public class VideoPlayerFormTests
     [Fact]
     public void LoadingTheNextVideo_ShowsTheWaitingWolf() => UiContext.Run(async () =>
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder);
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder);
         using var app = new App(avatars: avatars);
         await app.ShowAsync();
         Assert.StartsWith("Ready", app.TitleStrip.Title);
@@ -748,7 +813,7 @@ public class VideoPlayerFormTests
         var lookup = new TaskCompletionSource<ResolvedVideo>();
         app.Playlists.YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(lookup.Task);
 
-        app.Playback.SkipAsync().FireAndForget("test skip"); // the next video is looked up (and that takes a while)
+        app.Playback.SkipAsync().FireAndForget(TestLog.Null, "test skip"); // the next video is looked up (and that takes a while)
         await Async.SettleAsync();
         app.Time.Advance(PlaybackManager.DelayBeforeNextVideo); // not prepared in advance: the usual pause first
         await Async.WaitUntilAsync(() => app.TitleStrip.Title == "Loading next video...");
@@ -782,11 +847,11 @@ public class VideoPlayerFormTests
         Assert.Contains("(0)", app.Ticker);
         Assert.EndsWith("!vote 1–3", app.Ticker);
 
-        app.Votes.Vote(Chat.Command("!vote 2", user: "viewer"));
+        app.Votes.Vote(ChatUser.From(Chat.Command("!vote 2", user: "viewer")), 2);
         Assert.Contains("(1)", app.Ticker);
         Assert.True(app.TitleStrip.Ticker!.Items[1].Leading);
 
-        app.Votes.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        app.Votes.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         Assert.Null(app.Ticker);
     }, sta: true);
 
@@ -806,7 +871,7 @@ public class VideoPlayerFormTests
         Assert.False(app.NowPlaying.IsShown);
         Assert.False(app.Card.Showing);
 
-        app.Votes.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        app.Votes.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         await Async.WaitUntilAsync(() => !app.TitleStrip.Visible);
         Assert.False(app.Card.Showing); // not postponed either
 
@@ -843,16 +908,16 @@ public class VideoPlayerFormTests
         await app.ShowAsync();
         await app.PressPlayAsync();
 
-        Assert.Null(app.VoteSkip!.Start(Chat.Command("!voteskip")));
+        Assert.Null(app.VoteSkip!.Start(ChatUser.From(Chat.Command("!voteskip"))));
 
         Assert.StartsWith("Skip this video? 1:00  |  \"Title a", app.Ticker);
         Assert.Contains("!skip (1 of 1)  ·  !stay (0)", app.Ticker);
         Assert.EndsWith("Type !skip or !stay", app.Ticker);
 
-        app.VoteSkip.Vote(Chat.Command("!stay", user: "other"), skip: false);
+        app.VoteSkip.Vote(ChatUser.From(Chat.Command("!stay", user: "other")), skip: false);
         Assert.Contains("!skip (1 of 1)  ·  !stay (1)", app.Ticker);
 
-        app.VoteSkip.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        app.VoteSkip.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         Assert.Null(app.Ticker);
     }, sta: true);
 
@@ -875,7 +940,7 @@ public class VideoPlayerFormTests
                 gaps.Add("card");
         }
 
-        Assert.Null(app.VoteSkip!.Start(Chat.Command("!voteskip"))); // one !skip is enough here
+        Assert.Null(app.VoteSkip!.Start(ChatUser.From(Chat.Command("!voteskip")))); // one !skip is enough here
         app.VoteSkip.DisplayChanged += Check;
         app.Votes!.DisplayChanged += Check;
         await Async.SettleAsync();
@@ -911,7 +976,7 @@ public class VideoPlayerFormTests
         void Record(object? sender, EventArgs e) => shown.Add(app.Ticker);
 
         app.Votes!.DisplayChanged += Record;
-        app.Votes.StartAsync("mod").FireAndForget("test vote");
+        app.Votes.StartAsync("mod").FireAndForget(TestLog.Null, "test vote");
         await Async.WaitUntilAsync(() => app.Votes.IsRunning);
         await Async.SettleAsync();
 
@@ -935,10 +1000,10 @@ public class VideoPlayerFormTests
         await app.PressPlayAsync();
         var first = app.Playback.Current!;
 
-        app.Votes!.StartAfterCurrentAsync(TimeSpan.FromMinutes(2)).FireAndForget("test vote");
+        app.Votes!.StartAfterCurrentAsync(TimeSpan.FromMinutes(2)).FireAndForget(TestLog.Null, "test vote");
         await Async.WaitUntilAsync(() => app.Ticker?.EndsWith("!vote 1–3 for the video after this one") == true);
 
-        app.Playback.SkipAsync().FireAndForget("test skip");
+        app.Playback.SkipAsync().FireAndForget(TestLog.Null, "test skip");
         await Async.SettleAsync();
         app.Time.Advance(PlaybackManager.DelayBeforeNextVideo); // in case the next video was not prepared
         await Async.WaitUntilAsync(() => !ReferenceEquals(app.Playback.Current, first) && app.Playback.Current != null);
@@ -1044,7 +1109,7 @@ public class VideoPlayerFormTests
         using var dir = new TempDirectory();
         var auth = Substitute.For<ITwitchAuthClient>();
         auth.StartDeviceFlowAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<DeviceCodeInfo>().Task);
-        using var tokens = new TwitchTokenManager(auth, new TwitchTokenStore(dir.Path));
+        using var tokens = new TwitchTokenManager(TestLog.Null, auth, new TwitchTokenStore(TestLog.Null, dir.Path));
         using var app = new App(Chat.Client(), tokens, new TwitchSettings { VodChannel = "lobosjr", SignIn = { ClientId = "cid" } });
 
         await app.Twitch!.StartAsync();

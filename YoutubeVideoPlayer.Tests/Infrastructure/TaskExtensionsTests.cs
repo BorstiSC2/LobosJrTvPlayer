@@ -3,15 +3,14 @@ using YouTubeVideoPlayer.Tests.TestSupport;
 
 namespace YouTubeVideoPlayer.Tests.Infrastructure;
 
-[Collection(LoggerCollection.Name)]
 public class TaskExtensionsTests
 {
     [Fact]
     public void FireAndForget_LogsAFailureWithTheGivenContext() => UiContext.Run(async () =>
     {
-        using var log = new RedirectedLog();
+        var log = new RecordingLog();
 
-        Task.FromException(new InvalidOperationException("boom")).FireAndForget("Doing work failed.");
+        Task.FromException(new InvalidOperationException("boom")).FireAndForget(log, "Doing work failed.");
         await Async.SettleAsync();
 
         Assert.Contains("Doing work failed. - boom", log.Content);
@@ -20,9 +19,9 @@ public class TaskExtensionsTests
     [Fact]
     public void FireAndForget_TreatsCancellationAsNormalEnd() => UiContext.Run(async () =>
     {
-        using var log = new RedirectedLog();
+        var log = new RecordingLog();
 
-        Task.FromCanceled(new CancellationToken(canceled: true)).FireAndForget("Should not be logged.");
+        Task.FromCanceled(new CancellationToken(canceled: true)).FireAndForget(log, "Should not be logged.");
         await Async.SettleAsync();
 
         Assert.DoesNotContain("Should not be logged.", log.Content);
@@ -31,10 +30,10 @@ public class TaskExtensionsTests
     [Fact]
     public void FireAndForget_DoesNotLogASuccessfulTask() => UiContext.Run(async () =>
     {
-        using var log = new RedirectedLog();
+        var log = new RecordingLog();
         var completion = new TaskCompletionSource();
 
-        completion.Task.FireAndForget("Should not be logged.");
+        completion.Task.FireAndForget(log, "Should not be logged.");
         completion.SetResult();
         await Async.SettleAsync();
 

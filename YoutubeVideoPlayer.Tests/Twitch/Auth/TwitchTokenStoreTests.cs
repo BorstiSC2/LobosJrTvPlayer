@@ -20,14 +20,14 @@ public class TwitchTokenStoreTests
     {
         using var dir = new TempDirectory();
 
-        Assert.Null(new TwitchTokenStore(dir.Path).Load());
+        Assert.Null(new TwitchTokenStore(TestLog.Null, dir.Path).Load());
     }
 
     [Fact]
     public void Save_ThenLoad_RoundTrips()
     {
         using var dir = new TempDirectory();
-        var store = new TwitchTokenStore(dir.Path);
+        var store = new TwitchTokenStore(TestLog.Null, dir.Path);
 
         store.Save(Token);
         var loaded = store.Load()!;
@@ -41,7 +41,7 @@ public class TwitchTokenStoreTests
     {
         using var dir = new TempDirectory();
 
-        new TwitchTokenStore(dir.Path).Save(Token);
+        new TwitchTokenStore(TestLog.Null, dir.Path).Save(Token);
 
         var json = File.ReadAllText(dir.File(TwitchTokenStore.FileName));
         Assert.Contains("\"RefreshToken\": \"ref\"", json);
@@ -54,14 +54,14 @@ public class TwitchTokenStoreTests
         using var dir = new TempDirectory();
         File.WriteAllText(dir.File(TwitchTokenStore.FileName), "{ \"AccessToken\": \"acc\" }");
 
-        Assert.Null(new TwitchTokenStore(dir.Path).Load());
+        Assert.Null(new TwitchTokenStore(TestLog.Null, dir.Path).Load());
     }
 
     [Fact]
     public void Load_WithAFileThatCannotBeReadRightNow_ReturnsNullAndKeepsTheFile()
     {
         using var dir = new TempDirectory();
-        var store = new TwitchTokenStore(dir.Path);
+        var store = new TwitchTokenStore(TestLog.Null, dir.Path);
         store.Save(Token);
 
         using (new FileStream(dir.File(TwitchTokenStore.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
@@ -79,7 +79,7 @@ public class TwitchTokenStoreTests
         using var dir = new TempDirectory();
         File.WriteAllText(dir.File(TwitchTokenStore.FileName), "{ broken");
 
-        Assert.Null(new TwitchTokenStore(dir.Path).Load());
+        Assert.Null(new TwitchTokenStore(TestLog.Null, dir.Path).Load());
         Assert.Single(Directory.GetFiles(dir.Path, "twitchtoken.json.corrupt-*"));
     }
 }
