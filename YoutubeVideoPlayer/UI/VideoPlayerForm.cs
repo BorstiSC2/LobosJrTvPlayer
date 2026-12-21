@@ -24,6 +24,7 @@ namespace YouTubeVideoPlayer.UI
     {
         private const int VolumeStep = 5;
 
+        private readonly ILog _log;
         private readonly IPlayback _playback;
         private readonly IPlaylistManager _playlists;
         private readonly IAppStartup _coordinator;
@@ -75,6 +76,7 @@ namespace YouTubeVideoPlayer.UI
         /// sign-in. Adds the "YouTube sign-in" button.
         /// </param>
         public VideoPlayerForm(
+            ILog log,
             IPlayback playback,
             IPlaylistManager playlists,
             IAppStartup coordinator,
@@ -88,6 +90,7 @@ namespace YouTubeVideoPlayer.UI
             AvatarSet? avatars = null,
             Func<string?, Form>? youtubeSignIn = null)
         {
+            _log = log;
             _createYouTubeSignIn = youtubeSignIn;
             _avatars = avatars ?? AvatarSet.None;
             _ownsNowPlaying = nowPlaying == null;
@@ -160,7 +163,7 @@ namespace YouTubeVideoPlayer.UI
             };
 
             _controlBar = new ControlBar(
-                playback, twitch, autoVote, canSignInToTwitch: _twitchTokens != null, offersYouTubeSignIn: _createYouTubeSignIn != null);
+                log, playback, twitch, autoVote, canSignInToTwitch: _twitchTokens != null, offersYouTubeSignIn: _createYouTubeSignIn != null);
             _controlBar.PlaylistsRequested += (_, __) => ShowPlaylistDialog();
             _controlBar.FullscreenRequested += (_, __) => _windowModes!.ToggleFullscreen();
             _controlBar.BorderlessRequested += (_, __) => _windowModes!.ToggleBorderless();
@@ -521,7 +524,7 @@ namespace YouTubeVideoPlayer.UI
                 return;
 
             _youtubeSignInOffered = true;
-            Logger.Log($"Opening the YouTube sign-in window: {reason}");
+            _log.Log($"Opening the YouTube sign-in window: {reason}");
             if (_shown)
                 ShowYouTubeSignIn(reason);
             else
@@ -559,7 +562,7 @@ namespace YouTubeVideoPlayer.UI
                 return;
 
             _windowModes.LeaveCurrentMode();
-            using var dialog = new TwitchLoginDialog(_twitchTokens, _twitchBotName);
+            using var dialog = new TwitchLoginDialog(_log, _twitchTokens, _twitchBotName);
             dialog.ShowDialog(this);
         }
 
@@ -578,7 +581,7 @@ namespace YouTubeVideoPlayer.UI
             _playlistDialogOpen = true;
             try
             {
-                using var dialog = new PlaylistDialog(_playlists);
+                using var dialog = new PlaylistDialog(_log, _playlists);
                 dialog.ShowDialog(this);
             }
             finally
@@ -613,7 +616,7 @@ namespace YouTubeVideoPlayer.UI
 
             _videoView.MediaPlayer = _videoOutput;
             ShowTitle("Loading playlists...");
-            _coordinator.StartAsync().FireAndForget("Starting the player failed.");
+            _coordinator.StartAsync().FireAndForget(_log, "Starting the player failed.");
         }
 
         private void OnKeyDown(object? sender, KeyEventArgs e) => _shortcuts.Handle(e.KeyCode);

@@ -37,8 +37,8 @@ public class ResumeTests
             setup.YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => PlaybackSetup.Resolved(call.ArgAt<string>(0)));
             Playlists = playlists;
-            Playback = new PlaybackManager(setup.YouTube, Playlists, Player, Time);
-            Coordinator = new AppCoordinator(Playback, Playlists, Playlists, null);
+            Playback = new PlaybackManager(TestLog.Null, setup.YouTube, Playlists, Player, Time);
+            Coordinator = new AppCoordinator(TestLog.Null, Playback, Playlists, Playlists, null);
         }
 
         /// <summary>Starts the app (it opens paused) on the saved files, like a start of the real app.</summary>

@@ -24,7 +24,7 @@ namespace YouTubeVideoPlayer.Twitch
         /// </summary>
         /// <param name="baseDirectory">Folder containing the file; the application folder by default.</param>
         /// <param name="time">The clock for the name of a second backup; <see cref="TimeProvider.System"/> by default.</param>
-        public static TwitchSettings? Load(string? baseDirectory = null, TimeProvider? time = null)
+        public static TwitchSettings? Load(ILog log, string? baseDirectory = null, TimeProvider? time = null)
         {
             var fileName = TwitchSettings.FileName;
             var path = Path.Combine(baseDirectory ?? AppDomain.CurrentDomain.BaseDirectory, fileName);
@@ -33,20 +33,20 @@ namespace YouTubeVideoPlayer.Twitch
                 var text = JsonFile.ReadText(path);
                 if (text == null)
                 {
-                    Logger.Log($"No {fileName} found; the Twitch bot is disabled.");
+                    log.Log($"No {fileName} found; the Twitch bot is disabled.");
                     return null;
                 }
 
                 if (JToken.Parse(text) is not JObject json)
                 {
-                    Logger.Log($"{fileName} does not contain a JSON object; the Twitch bot is disabled.");
+                    log.Log($"{fileName} does not contain a JSON object; the Twitch bot is disabled.");
                     return null;
                 }
 
                 var (migrated, fromVersion) = TwitchSettingsMigration.Migrate(json);
                 if (fromVersion > TwitchSettingsMigration.CurrentVersion)
                 {
-                    Logger.Log($"{fileName} has version {fromVersion}, written by a newer version of the app; " +
+                    log.Log($"{fileName} has version {fromVersion}, written by a newer version of the app; " +
                                $"it is read as version {TwitchSettingsMigration.CurrentVersion} and not changed.");
                 }
                 else
@@ -57,9 +57,9 @@ namespace YouTubeVideoPlayer.Twitch
                     var added = new List<string>();
                     migrated = JsonSettings.AddMissing(migrated, TwitchSettings.DefaultJson(), added);
                     if (fromVersion < TwitchSettingsMigration.CurrentVersion)
-                        SaveMigrated(path, migrated, fromVersion, added, time ?? TimeProvider.System);
+                        SaveMigrated(log, path, migrated, fromVersion, added, time ?? TimeProvider.System);
                     else if (!JToken.DeepEquals(migrated, json))
-                        SaveCompleted(path, migrated, added);
+                        SaveCompleted(log, path, migrated, added);
                 }
 
                 var settings = migrated.ToObject<TwitchSettings>(JsonSerializer.CreateDefault()) ?? new TwitchSettings();
@@ -68,7 +68,7 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not read {fileName}; the Twitch bot is disabled.", ex);
+                log.Log($"Could not read {fileName}; the Twitch bot is disabled.", ex);
                 return null;
             }
         }
@@ -88,7 +88,7 @@ namespace YouTubeVideoPlayer.Twitch
         }
 
         /// <summary>Keeps the original next to it and writes the migrated file; a failure is only logged.</summary>
-        private static void SaveMigrated(string path, JObject migrated, int fromVersion, IReadOnlyList<string> added, TimeProvider time)
+        private static void SaveMigrated(ILog log, string path, JObject migrated, int fromVersion, IReadOnlyList<string> added, TimeProvider time)
         {
             var fileName = TwitchSettings.FileName;
             var target = $"version {TwitchSettingsMigration.CurrentVersion}";
@@ -97,28 +97,28 @@ namespace YouTubeVideoPlayer.Twitch
                 var backup = BackupPath(path, fromVersion, time);
                 File.Copy(path, backup); // the original bytes
                 JsonFile.WriteAtomic(path, migrated);
-                Logger.Log($"Migrated {fileName} from version {fromVersion} to {target}; the old file is kept as {Path.GetFileName(backup)}." +
+                log.Log($"Migrated {fileName} from version {fromVersion} to {target}; the old file is kept as {Path.GetFileName(backup)}." +
                            Added(added));
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not write {fileName} migrated to {target}; the migrated settings are used for now, " +
+                log.Log($"Could not write {fileName} migrated to {target}; the migrated settings are used for now, " +
                            "and the migration is tried again on the next start.", ex);
                 DeleteTemporaryFile(path);
             }
         }
 
         /// <summary>Writes a current file back with the settings it did not have; a failure is only logged.</summary>
-        private static void SaveCompleted(string path, JObject completed, IReadOnlyList<string> added)
+        private static void SaveCompleted(ILog log, string path, JObject completed, IReadOnlyList<string> added)
         {
             try
             {
                 JsonFile.WriteAtomic(path, completed);
-                Logger.Log($"Wrote {TwitchSettings.FileName} with every setting." + Added(added));
+                log.Log($"Wrote {TwitchSettings.FileName} with every setting." + Added(added));
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not add the missing settings to {TwitchSettings.FileName}; their defaults are used for now, " +
+                log.Log($"Could not add the missing settings to {TwitchSettings.FileName}; their defaults are used for now, " +
                            "and they are added on the next start.", ex);
                 DeleteTemporaryFile(path);
             }

@@ -38,7 +38,7 @@ public class SerializedOperationRunnerTests
     [Fact]
     public void ASecondOperation_CancelsTheFirst_AndStartsOnlyOnceItHasEnded() => UiContext.Run(async () =>
     {
-        var runner = new SerializedOperationRunner();
+        var runner = new SerializedOperationRunner(TestLog.Null);
         var first = new Blocking();
         var firstRun = runner.RunAsync(first.RunAsync);
         await Async.SettleAsync();
@@ -60,7 +60,7 @@ public class SerializedOperationRunnerTests
     [Fact]
     public void IsBusy_WhileAnOperationIsRegistered() => UiContext.Run(async () =>
     {
-        var runner = new SerializedOperationRunner();
+        var runner = new SerializedOperationRunner(TestLog.Null);
         Assert.False(runner.IsBusy);
 
         var finish = new TaskCompletionSource<bool>();
@@ -76,7 +76,7 @@ public class SerializedOperationRunnerTests
     [Fact]
     public void OverlappingCallers_NeverRunTwoOperationsAtOnce_AndOnlyOneRunsToItsEnd() => UiContext.Run(async () =>
     {
-        var runner = new SerializedOperationRunner();
+        var runner = new SerializedOperationRunner(TestLog.Null);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = 0;
         var mostAtOnce = 0;
@@ -127,7 +127,7 @@ public class SerializedOperationRunnerTests
     [Fact]
     public void Cancel_CancelsTheRegisteredOperation_AndRefusesNewOnes() => UiContext.Run(async () =>
     {
-        var runner = new SerializedOperationRunner();
+        var runner = new SerializedOperationRunner(TestLog.Null);
         var first = new Blocking();
         var firstRun = runner.RunAsync(first.RunAsync);
         await Async.SettleAsync();
@@ -149,7 +149,7 @@ public class SerializedOperationRunnerTests
     [Fact]
     public void ACancelDuringTheWaitForThePreviousOperation_KeepsTheNewOneFromStarting() => UiContext.Run(async () =>
     {
-        var runner = new SerializedOperationRunner();
+        var runner = new SerializedOperationRunner(TestLog.Null);
         var finish = new TaskCompletionSource<bool>();
         var firstRun = runner.RunAsync(_ => finish.Task); // ignores its token, so the next call has to wait for it
         await Async.SettleAsync();
@@ -169,14 +169,13 @@ public class SerializedOperationRunnerTests
     });
 }
 
-[Collection(LoggerCollection.Name)]
 public class SerializedOperationRunnerLogTests
 {
     [Fact]
     public void AFailedPreviousOperation_IsLogged_AndDoesNotStopTheNextOne() => UiContext.Run(async () =>
     {
-        using var log = new RedirectedLog();
-        var runner = new SerializedOperationRunner();
+        var log = new RecordingLog();
+        var runner = new SerializedOperationRunner(log);
         var fail = new TaskCompletionSource<bool>();
         var firstRun = runner.RunAsync(_ => fail.Task);
         await Async.SettleAsync();

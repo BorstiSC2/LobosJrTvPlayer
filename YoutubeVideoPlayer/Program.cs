@@ -33,53 +33,57 @@ namespace YouTubeVideoPlayer
             // The managers capture the UI context when they are created, so install it before creating them.
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
 
+            // The one log of the app (errorlog.txt next to the exe); every part that logs gets it.
+            var log = new FileLog();
             if (YouTubeSignInMode.IsRequested(args))
             {
-                YouTubeSignInMode.Run();
+                // Leaves the log of a player that may be running as it is.
+                YouTubeSignInMode.Run(log);
                 return;
             }
 
-            Logger.Clear();
+            log.Clear();
 
             // YoutubeExplode or yt-dlp, with the other as fallback, as appsettings.json says.
-            var appSettings = AppSettings.Load();
-            using var youtubeBackends = YouTubeBackends.Create(appSettings.YouTube);
-            Logger.Log($"YouTube backend: {youtubeBackends.Description}.");
+            var appSettings = AppSettings.Load(log);
+            using var youtubeBackends = YouTubeBackends.Create(log, appSettings.YouTube);
+            log.Log($"YouTube backend: {youtubeBackends.Description}.");
             if (youtubeBackends.Problem != null)
             {
-                Logger.Log(youtubeBackends.Problem);
+                log.Log(youtubeBackends.Problem);
                 MessageBox.Show(youtubeBackends.Problem, "yt-dlp not found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
             // Only tells the user when a newer yt-dlp has been released; the app never updates it.
             using var updateHttp = new HttpClient();
             var ytDlpUpdateNotice = youtubeBackends.YtDlpRunner is { } ytDlpRunner && appSettings.YouTube.YtDlp.CheckForUpdates
-                ? Task.Run(() => YtDlpUpdateCheck.CheckAsync(ytDlpRunner, updateHttp, TimeProvider.System, CancellationToken.None))
+                ? Task.Run(() => YtDlpUpdateCheck.CheckAsync(log, ytDlpRunner, updateHttp, TimeProvider.System, CancellationToken.None))
                 : null;
 
             var youtube = youtubeBackends.Service;
-            var playlists = new PlaylistManager(youtube, new PlaylistStore(), new PlaylistCache());
+            var playlists = new PlaylistManager(log, youtube, new PlaylistStore(log), new PlaylistCache(log));
 
             VlcMediaPlayer player;
             try
             {
-                player = new VlcMediaPlayer();
+                player = new VlcMediaPlayer(log);
             }
             catch (Exception ex)
             {
-                Logger.Log("Initializing the media player failed.", ex);
+                log.Log("Initializing the media player failed.", ex);
                 MessageBox.Show($"Initialisierungsfehler: {ex.Message}");
                 return;
             }
 
-            var playback = new PlaybackManager(youtube, playlists, player);
+            var playback = new PlaybackManager(log, youtube, playlists, player);
             // When the "now playing" card is up: at every video start, every 10 minutes, and on !current.
             using var nowPlaying = new NowPlayingSchedule(playback);
-            using var avatars = AvatarSet.Load();
-            var twitch = TwitchFeatures.Create(TwitchSettings.Load(), playback, playlists, youtube, nowPlaying.Show);
+            using var avatars = AvatarSet.Load(log);
+            var twitch = TwitchFeatures.Create(log, TwitchSettings.Load(log), playback, playlists, youtube, nowPlaying.Show);
 
-            using var coordinator = new AppCoordinator(playback, playlists, playlists, twitch?.Chat);
+            using var coordinator = new AppCoordinator(log, playback, playlists, playlists, twitch?.Chat);
             using var swapScheduler = new PlaylistSwapScheduler(
+                log,
                 playlists,
                 playback,
                 twitch == null ? null : () => twitch.VoteRegistry.IsAnyRunning,
@@ -88,6 +92,7 @@ namespace YouTubeVideoPlayer
             try
             {
                 var form = new VideoPlayerForm(
+                    log,
                     playback,
                     playlists,
                     coordinator,
@@ -100,7 +105,7 @@ namespace YouTubeVideoPlayer
                     nowPlaying,
                     avatars,
                     youtubeBackends is { OffersSignIn: true, YtDlpRunner: { } signInYtDlp }
-                        ? reason => new YouTubeSignInDialog(YouTubeSignInMode.TestLookup(signInYtDlp.ExecutablePath), reason: reason)
+                        ? reason => new YouTubeSignInDialog(log, YouTubeSignInMode.TestLookup(log, signInYtDlp.ExecutablePath), reason: reason)
                         : null);
 
                 // YouTube asked yt-dlp for a sign-in (the bot check): the sign-in window opens by itself, once.

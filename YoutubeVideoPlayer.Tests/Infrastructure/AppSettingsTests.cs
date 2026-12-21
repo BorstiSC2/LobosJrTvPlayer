@@ -17,7 +17,7 @@ public sealed class AppSettingsTests : IDisposable
     {
         if (json != null)
             File.WriteAllText(FilePath, json);
-        return AppSettings.Load(_folder.Path);
+        return AppSettings.Load(TestLog.Null, _folder.Path);
     }
 
     private JObject Saved() => JObject.Parse(File.ReadAllText(FilePath));
@@ -125,7 +125,7 @@ public sealed class AppSettingsTests : IDisposable
 
         AppSettings settings;
         using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
-            settings = AppSettings.Load(_folder.Path);
+            settings = AppSettings.Load(TestLog.Null, _folder.Path);
 
         Assert.Equal(YouTubeBackend.YoutubeExplode, settings.YouTube.SelectedBackend);
         Assert.Equal(json, File.ReadAllText(FilePath));

@@ -77,10 +77,10 @@ namespace YouTubeVideoPlayer.YouTube
 
         /// <summary><see cref="Select"/>, and the choice written to the log (<see cref="LogSelection"/>).</summary>
         /// <param name="source">The backend that offered the streams, for the log.</param>
-        public static SelectedStreams SelectAndLog(IReadOnlyCollection<StreamCandidate> streams, string videoIdOrUrl, string source)
+        public static SelectedStreams SelectAndLog(ILog log, IReadOnlyCollection<StreamCandidate> streams, string videoIdOrUrl, string source)
         {
             var selected = Select(streams);
-            LogSelection(streams, selected, videoIdOrUrl, source);
+            LogSelection(log, streams, selected, videoIdOrUrl, source);
             return selected;
         }
 
@@ -89,11 +89,11 @@ namespace YouTubeVideoPlayer.YouTube
         /// video avc1.640028 1080p 4500 kbit/s, audio opus 130 kbit/s [en-US, original]</c>. Visual glitches are tied to
         /// the codec and resolution, so this keeps a record of what was played.
         /// </summary>
-        public static void LogSelection(IReadOnlyCollection<StreamCandidate> streams, SelectedStreams selected, string videoIdOrUrl, string source)
+        public static void LogSelection(ILog log, IReadOnlyCollection<StreamCandidate> streams, SelectedStreams selected, string videoIdOrUrl, string source)
         {
             var video = streams.FirstOrDefault(c => c.Url == selected.VideoUrl);
             var audio = selected.AudioUrl == null ? null : streams.FirstOrDefault(c => c.Url == selected.AudioUrl);
-            Logger.Log($"Streams for '{videoIdOrUrl}' ({source}): video {video?.Describe() ?? "?"}"
+            log.Log($"Streams for '{videoIdOrUrl}' ({source}): video {video?.Describe() ?? "?"}"
                 + (audio != null ? $", audio {audio.Describe()}" : ", no separate audio"));
         }
 

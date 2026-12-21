@@ -22,13 +22,16 @@ namespace YouTubeVideoPlayer.YouTube
         /// <summary>How long the first backend may take for a video before the second is asked.</summary>
         public static readonly TimeSpan PrimaryTimeLimit = TimeSpan.FromSeconds(25);
 
+        private readonly ILog _log;
         private readonly IYouTubeService _primary;
         private readonly IYouTubeService _secondary;
         private readonly TimeProvider _time;
 
         public FallbackYouTubeService(
+            ILog log,
             IYouTubeService primary, string primaryName, IYouTubeService secondary, string secondaryName, TimeProvider? time = null)
         {
+            _log = log;
             _primary = primary;
             PrimaryName = primaryName;
             _secondary = secondary;
@@ -73,7 +76,7 @@ namespace YouTubeVideoPlayer.YouTube
                         return result;
 
                     primaryFailure = null;
-                    Logger.Log($"{PrimaryName} found no videos in {subject}; trying {SecondaryName}.");
+                    _log.Log($"{PrimaryName} found no videos in {subject}; trying {SecondaryName}.");
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -87,7 +90,7 @@ namespace YouTubeVideoPlayer.YouTube
                     primaryFailure = ex is OperationCanceledException && limit.IsCancellationRequested
                         ? new TimeoutException($"{PrimaryName} took longer than {PrimaryTimeLimit.TotalSeconds:0} seconds.")
                         : ex;
-                    Logger.Log($"{PrimaryName} failed for {subject} ({primaryFailure.GetType().Name}: {primaryFailure.Message}); trying {SecondaryName}.");
+                    _log.Log($"{PrimaryName} failed for {subject} ({primaryFailure.GetType().Name}: {primaryFailure.Message}); trying {SecondaryName}.");
                 }
             }
 

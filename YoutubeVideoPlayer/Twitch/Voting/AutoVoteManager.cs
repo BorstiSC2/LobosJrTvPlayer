@@ -38,6 +38,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// </summary>
         public static readonly TimeSpan ShortVideoVoteDuration = TimeSpan.FromMinutes(2);
 
+        private readonly ILog _log;
         private readonly IChatChannel _chat;
         private readonly INowPlayingInfo _playback;
         private readonly INextVideoVote _votes;
@@ -54,6 +55,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// <see cref="SkipVoteManager.Duration"/> by default.
         /// </param>
         public AutoVoteManager(
+            ILog log,
             IChatChannel chat,
             INowPlayingInfo playback,
             INextVideoVote votes,
@@ -62,6 +64,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             Func<bool>? isOtherVoteRunning = null,
             TimeSpan? voteDuration = null)
         {
+            _log = log;
             var context = SynchronizationContext.Current
                 ?? throw new InvalidOperationException("AutoVoteManager must be created on the UI thread.");
 
@@ -88,7 +91,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                     return;
 
                 _enabled = value;
-                Logger.Log(value ? "Autovote enabled." : "Autovote disabled.");
+                _log.Log(value ? "Autovote enabled." : "Autovote disabled.");
 
                 if (value)
                 {
@@ -140,8 +143,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             if (available < shortest)
             {
                 // Too short for a proper vote: the vote gets its time, and the next video waits for it.
-                Logger.Log($"Autovote: only {remaining:mm\\:ss} left of \"{current.Title}\"; the next video waits for the vote.");
-                StartVoteAsync(shortest, mustEndBy: null, holdNextVideo: true).FireAndForget("The autovote failed.");
+                _log.Log($"Autovote: only {remaining:mm\\:ss} left of \"{current.Title}\"; the next video waits for the vote.");
+                StartVoteAsync(shortest, mustEndBy: null, holdNextVideo: true).FireAndForget(_log, "The autovote failed.");
                 return;
             }
 
@@ -150,14 +153,14 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             // Finding the options takes a moment too (a title lookup may take seconds); the vote manager
             // takes that out of the countdown so that the vote is over by then.
             var mustEndBy = _time.GetUtcNow() + remaining - SafetyMargin;
-            StartVoteAsync(duration, mustEndBy, holdNextVideo: false).FireAndForget("The autovote failed.");
+            StartVoteAsync(duration, mustEndBy, holdNextVideo: false).FireAndForget(_log, "The autovote failed.");
         }
 
         private async Task StartVoteAsync(TimeSpan duration, DateTimeOffset? mustEndBy, bool holdNextVideo)
         {
             var reply = await _votes.StartAfterCurrentAsync(duration, mustEndBy, holdNextVideo);
             if (reply != null)
-                Logger.Log($"Autovote did not start: {reply}");
+                _log.Log($"Autovote did not start: {reply}");
         }
 
         public void Dispose()

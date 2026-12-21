@@ -36,6 +36,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
 
         private static readonly Regex WarningSubject = new(@"^WARNING:\s*\[[^\]]+\]\s*[^\s:]+:\s*", RegexOptions.Compiled);
 
+        private readonly ILog _log;
         private readonly IYtDlpRunner _runner;
         private readonly IReadOnlyList<string> _extraArguments;
         private readonly TimeProvider _time;
@@ -50,8 +51,9 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         /// The saved YouTube sign-in (<see cref="SignIn.YouTubeSignIn.CookiesFile"/>): while it exists, every run gets a copy
         /// of it with <c>--cookies</c>. A copy, because yt-dlp writes the file back when it ends and several runs go at once.
         /// </param>
-        public YtDlpService(IYtDlpRunner runner, IReadOnlyList<string>? extraArguments = null, TimeProvider? time = null, string? cookiesFile = null)
+        public YtDlpService(ILog log, IYtDlpRunner runner, IReadOnlyList<string>? extraArguments = null, TimeProvider? time = null, string? cookiesFile = null)
         {
+            _log = log;
             _runner = runner;
             _extraArguments = extraArguments ?? Array.Empty<string>();
             _time = time ?? TimeProvider.System;
@@ -62,7 +64,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         private const string CookieCopyPattern = "run-*.cookies.txt";
 
         /// <summary>Deletes copies of the cookies that a run left behind (the app was ended while yt-dlp ran).</summary>
-        public static void DeleteLeftoverCookieCopies(string cookiesFile)
+        public static void DeleteLeftoverCookieCopies(ILog log, string cookiesFile)
         {
             try
             {
@@ -75,7 +77,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Logger.Log("Could not delete the leftover copies of the YouTube sign-in.", ex);
+                log.Log("Could not delete the leftover copies of the YouTube sign-in.", ex);
             }
         }
 
@@ -112,7 +114,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         {
             var video = await GetVideoInfoAsync(videoIdOrUrl, cancellationToken).ConfigureAwait(false);
             var streams = YtDlpFormats.ToStreams(video.Formats);
-            var (selected, userAgent, availableFrom) = SelectStreams(streams, videoIdOrUrl);
+            var (selected, userAgent, availableFrom) = SelectStreams(_log, streams, videoIdOrUrl);
 
             // YouTube answers 403 until the streams are available (measured: 6 s after the lookup), and the player gives
             // up on a 403. So the URLs are only handed out once they work.
@@ -155,7 +157,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         /// the audio with the video's, so the audio comes from the same client as the video when there is one.
         /// </summary>
         internal static (SelectedStreams Streams, string? UserAgent, DateTimeOffset? AvailableFrom) SelectStreams(
-            IReadOnlyList<YtDlpStream> streams, string videoIdOrUrl)
+            ILog log, IReadOnlyList<YtDlpStream> streams, string videoIdOrUrl)
         {
             var candidates = streams.Select(s => s.Candidate).ToList();
             var userAgents = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -178,7 +180,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
             }
 
             var selected = StreamSelector.Select(pool);
-            StreamSelector.LogSelection(candidates, selected, videoIdOrUrl, YouTubeBackend.YtDlp.DisplayName());
+            StreamSelector.LogSelection(log, candidates, selected, videoIdOrUrl, YouTubeBackend.YtDlp.DisplayName());
 
             var availableFrom = availability.GetValueOrDefault(selected.VideoUrl);
             if (selected.AudioUrl != null && availability.GetValueOrDefault(selected.AudioUrl) is { } audioFrom
@@ -245,7 +247,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Logger.Log($"Could not copy the YouTube sign-in ({_cookiesFile}); this lookup runs without it.", ex);
+                    _log.Log($"Could not copy the YouTube sign-in ({_cookiesFile}); this lookup runs without it.", ex);
                 }
             }
 
@@ -258,13 +260,13 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
             }
 
             if (used)
-                Logger.Log($"yt-dlp uses the YouTube sign-in saved in {_cookiesFile}.");
+                _log.Log($"yt-dlp uses the YouTube sign-in saved in {_cookiesFile}.");
             else if (_cookiesFile != null)
-                Logger.Log("yt-dlp runs without a YouTube sign-in (none saved).");
+                _log.Log("yt-dlp runs without a YouTube sign-in (none saved).");
             return copy;
         }
 
-        private static void TryDelete(string path)
+        private void TryDelete(string path)
         {
             try
             {
@@ -272,7 +274,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Logger.Log($"Could not delete {path}; it is deleted on the next start.", ex);
+                _log.Log($"Could not delete {path}; it is deleted on the next start.", ex);
             }
         }
 
@@ -317,7 +319,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
                     first = _loggedWarnings.Add(WarningSubject.Replace(line, "WARNING: "));
 
                 if (first)
-                    Logger.Log($"yt-dlp: {line}");
+                    _log.Log($"yt-dlp: {line}");
             }
         }
 

@@ -26,7 +26,7 @@ public class CommandListTests
             new VodCommandsCommand(() => manager!.Commands, TimeSpan.Zero),
             new ModVodCommandsCommand(() => manager!.Commands, TimeSpan.Zero)
         };
-        manager = new ChatCommandManager(chat, commands, Array.Empty<string>());
+        manager = new ChatCommandManager(TestLog.Null, chat, commands, Array.Empty<string>());
         return manager;
     }
 
@@ -89,7 +89,7 @@ public class CommandListTests
     {
         var chat = Chat.Channel(out var sent);
         ChatCommandManager? manager = null;
-        manager = new ChatCommandManager(
+        manager = new ChatCommandManager(TestLog.Null, 
             chat,
             new IChatCommand[] { new ModVodCommandsCommand(() => manager!.Commands, TimeSpan.Zero) },
             new[] { "trusted" });
@@ -108,7 +108,7 @@ public class CommandListTests
     public void AListWithoutCommands_SaysSo() => UiContext.Run(async () =>
     {
         var chat = Chat.Channel(out var sent);
-        using var manager = new ChatCommandManager(
+        using var manager = new ChatCommandManager(TestLog.Null, 
             chat, new IChatCommand[] { new VodCommandsCommand(() => Array.Empty<IChatCommand>(), TimeSpan.Zero) }, Array.Empty<string>());
 
         chat.Say("!vodcommands");

@@ -24,7 +24,7 @@ public sealed class YouTubeBackendsTests : IDisposable
     }
 
     private YouTubeBackends Create(YouTubeBackend backend, bool fallback, string path = "yt-dlp.exe") =>
-        YouTubeBackends.Create(
+        YouTubeBackends.Create(TestLog.Null, 
             new AppSettings.YouTubeSettings { SelectedBackend = backend, Fallback = fallback, YtDlp = new() { Path = path } },
             _app.Path,
             pathVariable: string.Empty, // a yt-dlp installed on this machine must not count

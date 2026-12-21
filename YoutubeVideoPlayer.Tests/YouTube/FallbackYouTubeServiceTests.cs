@@ -14,7 +14,7 @@ public class FallbackYouTubeServiceTests
 
     private static readonly ResolvedVideo FromSecond = new("Second", TimeSpan.FromMinutes(1), "second.video", "second.audio");
 
-    private FallbackYouTubeService Service() => new(_first, "first", _second, "second", _time);
+    private FallbackYouTubeService Service() => new(TestLog.Null, _first, "first", _second, "second", _time);
 
     [Fact]
     public async Task WhatTheFirstFinds_IsUsed_WithoutAskingTheSecond()
@@ -116,20 +116,19 @@ public class FallbackYouTubeServiceTests
     }
 }
 
-[Collection(LoggerCollection.Name)]
 public class FallbackYouTubeServiceLogTests
 {
     [Fact]
     public async Task TheFailureOfTheFirst_IsLogged_InOneLine()
     {
-        using var log = new RedirectedLog();
+        var log = new RecordingLog();
         var first = Substitute.For<IYouTubeService>();
         var second = Substitute.For<IYouTubeService>();
         first.GetPlaylistVideoIdsAsync("PL", Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Failed to extract the video author."));
         second.GetPlaylistVideoIdsAsync("PL", Arg.Any<CancellationToken>()).Returns(new[] { "a" });
 
-        await new FallbackYouTubeService(first, "YoutubeExplode", second, "yt-dlp").GetPlaylistVideoIdsAsync("PL", CancellationToken.None);
+        await new FallbackYouTubeService(log, first, "YoutubeExplode", second, "yt-dlp").GetPlaylistVideoIdsAsync("PL", CancellationToken.None);
 
         Assert.Contains(
             "YoutubeExplode failed for playlist 'PL' (InvalidOperationException: Failed to extract the video author.); trying yt-dlp.",

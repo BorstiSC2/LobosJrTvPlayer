@@ -21,8 +21,8 @@ public sealed class PlaylistSetup : IDisposable
 
     public PlaylistSetup()
     {
-        Store = new PlaylistStore(_dir.Path);
-        Cache = new PlaylistCache(_dir.Path);
+        Store = new PlaylistStore(TestLog.Null, _dir.Path);
+        Cache = new PlaylistCache(TestLog.Null, _dir.Path);
         Library = new PlaylistLibrary();
 
         // Unknown playlists fail like an unreachable YouTube would.
@@ -77,9 +77,9 @@ public sealed class PlaylistSetup : IDisposable
     }
 
     /// <summary>A manager on the files as they are now, without saving <see cref="Library"/> first (like a restart of the app).</summary>
-    public PlaylistManager Reopen(TimeProvider? time = null) => new(YouTube, Store, Cache, time);
+    public PlaylistManager Reopen(TimeProvider? time = null) => new(TestLog.Null, YouTube, Store, Cache, time);
 
-    public PlaylistLibrary SavedLibrary() => new PlaylistStore(_dir.Path).Load();
+    public PlaylistLibrary SavedLibrary() => new PlaylistStore(TestLog.Null, _dir.Path).Load();
 
     public int Downloads(string id) =>
         YouTube.ReceivedCalls().Count(c =>

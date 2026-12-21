@@ -158,7 +158,7 @@ public class WindowRulesTests
         var started = new List<int>();
         var finished = new List<string>();
 
-        var result = await PlaylistBatchUpdater.UpdateAsync(
+        var result = await PlaylistBatchUpdater.UpdateAsync(TestLog.Null, 
             library, playlists, (number, _) => started.Add(number), playlist => finished.Add(playlist.Title));
 
         Assert.Equal(new[] { 1, 2 }, started);

@@ -64,7 +64,7 @@ public class YoutubeExplodeServiceTests
         // Two lookups of a second or more each: one after the other they double the black screen between two videos.
         var handler = new OverlapHandler();
         using var client = new YoutubeClient(new HttpClient(handler));
-        var service = new YoutubeExplodeService(client);
+        var service = new YoutubeExplodeService(TestLog.Null, client);
 
         await Assert.ThrowsAnyAsync<Exception>(() => service.ResolveAsync(VideoId, CancellationToken.None)); // the fake YouTube only fails
 
@@ -75,7 +75,7 @@ public class YoutubeExplodeServiceTests
     public async Task GetVideo_ReturnsTitleAndDuration()
     {
         using var client = new YoutubeClient();
-        var service = new YoutubeExplodeService(client);
+        var service = new YoutubeExplodeService(TestLog.Null, client);
 
         var video = await service.GetVideoAsync(VideoId, CancellationToken.None);
 
@@ -87,7 +87,7 @@ public class YoutubeExplodeServiceTests
     public async Task Resolve_ReturnsPlayableStreams()
     {
         using var client = new YoutubeClient();
-        var service = new YoutubeExplodeService(client);
+        var service = new YoutubeExplodeService(TestLog.Null, client);
 
         var video = await service.ResolveAsync(VideoId, CancellationToken.None);
 
@@ -99,7 +99,7 @@ public class YoutubeExplodeServiceTests
     public async Task Playlist_TitleAndVideoIds()
     {
         using var client = new YoutubeClient();
-        var service = new YoutubeExplodeService(client);
+        var service = new YoutubeExplodeService(TestLog.Null, client);
         var channelId = (await client.Videos.GetAsync(VideoId)).Author.ChannelId.Value;
         var uploadsPlaylist = "UU" + channelId[2..];
 

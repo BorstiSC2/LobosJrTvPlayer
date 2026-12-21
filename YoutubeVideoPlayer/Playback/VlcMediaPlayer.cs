@@ -36,6 +36,7 @@ namespace YouTubeVideoPlayer.Playback
         /// </summary>
         internal static readonly TimeSpan EventDelay = TimeSpan.FromMilliseconds(100);
 
+        private readonly ILog _log;
         private readonly Queue<string> _recentLog = new();
 
         private readonly LibVLC _libVLC;
@@ -44,14 +45,15 @@ namespace YouTubeVideoPlayer.Playback
         private Media? _currentMedia; // only touched by the serialized commands
         private volatile bool _disposed;
 
-        public VlcMediaPlayer()
-            : this(Array.Empty<string>())
+        public VlcMediaPlayer(ILog log)
+            : this(log, Array.Empty<string>())
         {
         }
 
         /// <param name="extraOptions">More LibVLC options; tests pass <c>--vout=dummy --aout=dummy</c> to play real streams without a window or sound.</param>
-        internal VlcMediaPlayer(params string[] extraOptions)
+        internal VlcMediaPlayer(ILog log, params string[] extraOptions)
         {
+            _log = log;
             // - The title overlay would show the (very long) stream URL at the start of every video.
             // - After a slow start the first frames are "late". By default VLC drops late frames and skips
             //   frames when the decoder is behind; if that hits a keyframe, the frames that depend on it show
@@ -210,7 +212,7 @@ namespace YouTubeVideoPlayer.Playback
             catch (Exception ex)
             {
                 // No event follows a failed start, so report it; the playback manager moves on.
-                Logger.Log("Exception occured trying to play the media.", ex);
+                _log.Log("Exception occured trying to play the media.", ex);
                 EncounteredError?.Invoke(this, EventArgs.Empty);
             }
         }
@@ -226,7 +228,7 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured trying to " + (pause ? "pause" : "resume") + " the media.", ex);
+                _log.Log("Exception occured trying to " + (pause ? "pause" : "resume") + " the media.", ex);
             }
         }
 
@@ -243,7 +245,7 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured trying to stop the media.", ex);
+                _log.Log("Exception occured trying to stop the media.", ex);
             }
         }
 
@@ -260,7 +262,7 @@ namespace YouTubeVideoPlayer.Playback
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured while disposing the media player.", ex);
+                _log.Log("Exception occured while disposing the media player.", ex);
             }
         }
 
@@ -288,11 +290,11 @@ namespace YouTubeVideoPlayer.Playback
             try
             {
                 if (!disposal.Wait(DisposeTimeout))
-                    Logger.Log("Disposing the media player took longer than expected; it continues in the background.");
+                    _log.Log("Disposing the media player took longer than expected; it continues in the background.");
             }
             catch (Exception ex)
             {
-                Logger.Log("Exception occured while disposing the media player.", ex);
+                _log.Log("Exception occured while disposing the media player.", ex);
             }
         }
     }

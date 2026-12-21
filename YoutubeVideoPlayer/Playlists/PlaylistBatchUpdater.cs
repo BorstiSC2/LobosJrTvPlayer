@@ -23,6 +23,7 @@ namespace YouTubeVideoPlayer.Playlists
         /// <param name="starting">Called before each update with its position (1-based) and the playlist.</param>
         /// <param name="finished">Called after each update, whether it worked or not.</param>
         public static async Task<PlaylistBatchUpdateResult> UpdateAsync(
+            ILog log,
             IPlaylistLibrary library,
             IReadOnlyList<PlaylistInfo> playlists,
             Action<int, PlaylistInfo>? starting = null,
@@ -44,7 +45,7 @@ namespace YouTubeVideoPlayer.Playlists
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log($"Updating playlist '{playlist.Title}' failed.", ex);
+                    log.Log($"Updating playlist '{playlist.Title}' failed.", ex);
                     failures.Add($"{playlist.Title}: {ex.Message}");
                 }
 

@@ -31,6 +31,7 @@ namespace YouTubeVideoPlayer.UI
         /// <summary>The video "Test with yt-dlp" looks up (public and long-standing; the same as in the tests).</summary>
         private const string TestVideoId = "0_twHqFV6Lo";
 
+        private readonly ILog _log;
         private readonly Func<string, IYouTubeService>? _createTestLookup;
         private readonly string? _reason;
         private readonly string _cookiesFile;
@@ -48,8 +49,9 @@ namespace YouTubeVideoPlayer.UI
         /// A lookup that is <see cref="IDisposable"/> is disposed after the test.
         /// </param>
         /// <param name="reason">Why the window opened by itself (YouTube asked for a sign-in); <c>null</c> when opened by hand.</param>
-        public YouTubeSignInDialog(Func<string, IYouTubeService>? createTestLookup, string? cookiesFile = null, string? profileFolder = null, string? reason = null)
+        public YouTubeSignInDialog(ILog log, Func<string, IYouTubeService>? createTestLookup, string? cookiesFile = null, string? profileFolder = null, string? reason = null)
         {
+            _log = log;
             _createTestLookup = createTestLookup;
             _reason = reason;
             _cookiesFile = cookiesFile ?? YouTubeSignIn.CookiesFile;
@@ -107,7 +109,7 @@ namespace YouTubeVideoPlayer.UI
             }
             catch (Exception ex)
             {
-                Logger.Log("YouTube sign-in: the WebView2 window could not be started.", ex);
+                _log.Log("YouTube sign-in: the WebView2 window could not be started.", ex);
                 SetStatus($"The sign-in window could not be started: {ex.Message} (Is the Microsoft Edge WebView2 Runtime installed?)");
                 return;
             }
@@ -137,7 +139,7 @@ namespace YouTubeVideoPlayer.UI
                 return;
 
             // Host and path only: the query of Google's pages is of no use in the log.
-            Logger.Log($"YouTube sign-in: {(e.IsSuccess ? "showing" : $"failed to load ({e.WebErrorStatus})")} {page.Host}{page.AbsolutePath}");
+            _log.Log($"YouTube sign-in: {(e.IsSuccess ? "showing" : $"failed to load ({e.WebErrorStatus})")} {page.Host}{page.AbsolutePath}");
 
             if (page.Host.EndsWith("google.com", StringComparison.OrdinalIgnoreCase)
                 && page.AbsolutePath.Contains("rejected", StringComparison.OrdinalIgnoreCase))
@@ -173,13 +175,13 @@ namespace YouTubeVideoPlayer.UI
             }
             catch (Exception ex)
             {
-                Logger.Log($"YouTube sign-in: the cookies could not be saved to {_cookiesFile}.", ex);
+                _log.Log($"YouTube sign-in: the cookies could not be saved to {_cookiesFile}.", ex);
                 SetStatus($"Signed in, but the sign-in could not be saved: {ex.Message}");
                 return;
             }
 
             _signedIn = true;
-            Logger.Log($"YouTube sign-in: saved {cookies.Count} cookies of youtube.com for yt-dlp to {_cookiesFile}.");
+            _log.Log($"YouTube sign-in: saved {cookies.Count} cookies of youtube.com for yt-dlp to {_cookiesFile}.");
             SetStatus($"{what} The sign-in is saved for yt-dlp ({_cookiesFile}), which uses it from its next lookup on. " +
                       "You can close this window.");
             UpdateButtons();
@@ -209,11 +211,11 @@ namespace YouTubeVideoPlayer.UI
             }
             catch (Exception ex)
             {
-                Logger.Log($"YouTube sign-in: {_cookiesFile} could not be deleted.", ex);
+                _log.Log($"YouTube sign-in: {_cookiesFile} could not be deleted.", ex);
             }
 
             _signedIn = false;
-            Logger.Log("YouTube sign-in: signed out; the saved sign-in is deleted.");
+            _log.Log("YouTube sign-in: signed out; the saved sign-in is deleted.");
             UpdateButtons();
             SetStatus("Signed out. Sign in again, or close the window to let yt-dlp run without a sign-in.");
             _web.CoreWebView2.Navigate(YouTubeSignIn.SignInUrl);
@@ -242,7 +244,7 @@ namespace YouTubeVideoPlayer.UI
                 result = $"yt-dlp failed with the sign-in: {ex.Message}";
             }
 
-            Logger.Log($"YouTube sign-in test: {result}");
+            _log.Log($"YouTube sign-in test: {result}");
             _busy = false;
             if (IsDisposed)
                 return;

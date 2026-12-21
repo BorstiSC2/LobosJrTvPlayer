@@ -28,6 +28,7 @@ namespace YouTubeVideoPlayer.Twitch
     /// </remarks>
     public sealed class TwitchChatService : IChatChannel, ITwitchConnection, IAsyncDisposable
     {
+        private readonly ILog _log;
         private readonly TwitchSettings _settings;
         private readonly ITwitchTokenSource? _tokens;
         private readonly SynchronizationContext _context;
@@ -68,8 +69,9 @@ namespace YouTubeVideoPlayer.Twitch
         /// <param name="tokens">The app sign-in; <c>null</c> to use the manual token from the settings.</param>
         /// <param name="client">The TwitchLib client; a new <see cref="TwitchClient"/> by default.</param>
         /// <param name="timeProvider">The clock for the retry after a failed connect and for the goodbye; <see cref="TimeProvider.System"/> by default.</param>
-        public TwitchChatService(TwitchSettings settings, ITwitchTokenSource? tokens, ITwitchClient? client = null, TimeProvider? timeProvider = null)
+        public TwitchChatService(ILog log, TwitchSettings settings, ITwitchTokenSource? tokens, ITwitchClient? client = null, TimeProvider? timeProvider = null)
         {
+            _log = log;
             _settings = settings;
             _tokens = tokens;
             _context = SynchronizationContext.Current
@@ -146,7 +148,7 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log("Sending a Twitch chat message failed.", ex);
+                _log.Log("Sending a Twitch chat message failed.", ex);
             }
         }
 
@@ -176,7 +178,7 @@ namespace YouTubeVideoPlayer.Twitch
                 catch (Exception ex)
                 {
                     // A name or token that TwitchLib refuses will not be accepted next time either: no retry.
-                    Logger.Log("TwitchLib does not accept the Twitch credentials.", ex);
+                    _log.Log("TwitchLib does not accept the Twitch credentials.", ex);
                     SetState(TwitchConnectionState.Disconnected);
                     return;
                 }
@@ -205,7 +207,7 @@ namespace YouTubeVideoPlayer.Twitch
                 }
 
                 SetState(TwitchConnectionState.Connecting);
-                Logger.Log($"Connecting to Twitch chat #{_settings.VodChannel} as {login}...");
+                _log.Log($"Connecting to Twitch chat #{_settings.VodChannel} as {login}...");
 
                 // Run outside the UI context; TwitchLib does not need it and must not block it.
                 // It reports a connection that could not be opened (no network, Twitch unreachable) with
@@ -219,7 +221,7 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log("Connecting to Twitch failed.", ex);
+                _log.Log("Connecting to Twitch failed.", ex);
                 _announcer.CancelQuietReconnect();
                 SetState(TwitchConnectionState.Disconnected);
                 ScheduleReconnect(login, accessToken);
@@ -241,7 +243,7 @@ namespace YouTubeVideoPlayer.Twitch
 
             var delay = _backoff.NextDelay();
             _reconnect = (login, accessToken);
-            Logger.Log($"Trying to connect to Twitch again in {delay.TotalSeconds:0} seconds.");
+            _log.Log($"Trying to connect to Twitch again in {delay.TotalSeconds:0} seconds.");
             _reconnectTimer.Start(delay);
         }
 
@@ -250,7 +252,7 @@ namespace YouTubeVideoPlayer.Twitch
             if (_disposed || _reconnect is not { } credentials)
                 return;
 
-            ConnectAsync(credentials.Login, credentials.AccessToken).FireAndForget("Connecting to Twitch again failed.");
+            ConnectAsync(credentials.Login, credentials.AccessToken).FireAndForget(_log, "Connecting to Twitch again failed.");
         }
 
         private void OnTokenChanged(object? sender, TwitchToken token)
@@ -259,7 +261,7 @@ namespace YouTubeVideoPlayer.Twitch
             if (!_started || _disposed)
                 return;
 
-            ConnectAsync(token.Login, token.AccessToken).FireAndForget("Reconnecting to Twitch with the new token failed.");
+            ConnectAsync(token.Login, token.AccessToken).FireAndForget(_log, "Reconnecting to Twitch with the new token failed.");
         }
 
         private void OnSignInRequired(object? sender, EventArgs e)
@@ -269,7 +271,7 @@ namespace YouTubeVideoPlayer.Twitch
             _reconnect = null;
 
             SetState(TwitchConnectionState.SignInRequired);
-            DisconnectAsync().FireAndForget("Disconnecting from Twitch failed.");
+            DisconnectAsync().FireAndForget(_log, "Disconnecting from Twitch failed.");
         }
 
         private async Task DisconnectAsync()
@@ -288,7 +290,7 @@ namespace YouTubeVideoPlayer.Twitch
 
         private Task OnJoinedChannelAsync(object? sender, OnJoinedChannelArgs e)
         {
-            Logger.Log($"Joined Twitch chat #{e.Channel}.");
+            _log.Log($"Joined Twitch chat #{e.Channel}.");
             Post(() =>
             {
                 _loginRetried = false;
@@ -329,12 +331,12 @@ namespace YouTubeVideoPlayer.Twitch
                 if (_tokens != null && !_loginRetried)
                 {
                     _loginRetried = true;
-                    Logger.Log("Twitch rejected the bot login; refreshing the token and retrying.", e.Exception);
-                    _tokens.RefreshAsync().FireAndForget("Refreshing the Twitch token after a failed login failed.");
+                    _log.Log("Twitch rejected the bot login; refreshing the token and retrying.", e.Exception);
+                    _tokens.RefreshAsync().FireAndForget(_log, "Refreshing the Twitch token after a failed login failed.");
                     return;
                 }
 
-                Logger.Log(
+                _log.Log(
                     _tokens != null
                         ? "Twitch rejected the bot login again; please sign in again."
                         : "Twitch rejected the bot login. Check the OAuth token in " + TwitchSettings.FileName + ".",
@@ -346,7 +348,7 @@ namespace YouTubeVideoPlayer.Twitch
 
         private Task OnDisconnectedAsync(object? sender, OnDisconnectedArgs e)
         {
-            Logger.Log("Disconnected from Twitch chat.");
+            _log.Log("Disconnected from Twitch chat.");
             Post(() =>
             {
                 if (State is not (TwitchConnectionState.LoginFailed or TwitchConnectionState.SignInRequired or TwitchConnectionState.Connecting))
@@ -357,20 +359,20 @@ namespace YouTubeVideoPlayer.Twitch
 
         private Task OnReconnectedAsync(object? sender, TwitchLib.Client.Events.OnConnectedEventArgs e)
         {
-            Logger.Log("Reconnected to Twitch chat.");
+            _log.Log("Reconnected to Twitch chat.");
             Post(() => SetState(TwitchConnectionState.Connected));
             return Task.CompletedTask;
         }
 
         private Task OnConnectionErrorAsync(object? sender, OnConnectionErrorArgs e)
         {
-            Logger.Log("Twitch connection error: " + e.Error.Message);
+            _log.Log("Twitch connection error: " + e.Error.Message);
             return Task.CompletedTask;
         }
 
         private Task OnErrorAsync(object? sender, OnErrorEventArgs e)
         {
-            Logger.Log("Twitch client error.", e.Exception);
+            _log.Log("Twitch client error.", e.Exception);
             return Task.CompletedTask;
         }
 
@@ -389,7 +391,7 @@ namespace YouTubeVideoPlayer.Twitch
 
                 // Joining and reconnecting both end up here; the announcer knows which of them to say something about.
                 if (_announcer.OnConnected() is { } message)
-                    SendMessageAsync(message).FireAndForget("Sending the Twitch connect message failed.");
+                    SendMessageAsync(message).FireAndForget(_log, "Sending the Twitch connect message failed.");
             }
         }
 
@@ -429,7 +431,7 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log("Disconnecting from Twitch failed.", ex);
+                _log.Log("Disconnecting from Twitch failed.", ex);
             }
         }
     }

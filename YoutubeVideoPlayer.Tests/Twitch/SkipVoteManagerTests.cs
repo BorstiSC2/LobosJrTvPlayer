@@ -39,7 +39,7 @@ public class SkipVoteManagerTests
                     ? Task.FromException<YouTubeVideoDetails>(new HttpRequestException("unavailable"))
                     : Task.FromResult(new YouTubeVideoDetails("Title " + id, null));
             });
-            Manager = new SkipVoteManager(Chat, Playback, Videos, YouTube, duration ?? TimeSpan.FromMinutes(2), optionCount, Time, new Random(1));
+            Manager = new SkipVoteManager(TestLog.Null, Chat, Playback, Videos, YouTube, duration ?? TimeSpan.FromMinutes(2), optionCount, Time, new Random(1));
         }
 
         public FakeTimeProvider Time { get; } = new();
@@ -915,7 +915,7 @@ public class SkipVoteManagerTests
     public void TheRevoteUsesItsOwnDuration() => UiContext.Run(async () =>
     {
         using var setup = new Setup();
-        var manager = new SkipVoteManager(setup.Chat, setup.Playback, setup.Videos, setup.YouTube, TimeSpan.FromMinutes(2),
+        var manager = new SkipVoteManager(TestLog.Null, setup.Chat, setup.Playback, setup.Videos, setup.YouTube, TimeSpan.FromMinutes(2),
             SkipVoteManager.OptionCount, setup.Time, new Random(1)) { RevoteDuration = TimeSpan.FromSeconds(20) };
         using (manager)
         {
@@ -1190,7 +1190,7 @@ public class VoteCommandTests
         videos.GetNextVideoIds(Arg.Any<int>(), Arg.Any<string?>()).Returns(new[] { "a", "b" });
         var youtube = Substitute.For<IYouTubeService>();
         youtube.GetVideoAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new YouTubeVideoDetails("t", null));
-        return (new SkipVoteManager(chat, Substitute.For<IPlaybackControl>(), videos, youtube, TimeSpan.FromMinutes(2), 2, new FakeTimeProvider()), chat);
+        return (new SkipVoteManager(TestLog.Null, chat, Substitute.For<IPlaybackControl>(), videos, youtube, TimeSpan.FromMinutes(2), 2, new FakeTimeProvider()), chat);
     }
 
     [Fact]

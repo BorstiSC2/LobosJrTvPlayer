@@ -51,6 +51,7 @@ namespace YouTubeVideoPlayer.Twitch
         /// <summary>The cooldown group of <c>!forceskip</c>, <c>!skipplaylist</c>, <c>!reload</c>, <c>!play</c> and <c>!pause</c>.</summary>
         public const string PlaybackControlCooldownGroup = "playbackControl";
 
+        private readonly ILog _log;
         private readonly IChatChannel _chat;
         private readonly HashSet<string> _privilegedUsers;
         private readonly Dictionary<string, IChatCommand> _commands = new(StringComparer.OrdinalIgnoreCase);
@@ -60,11 +61,13 @@ namespace YouTubeVideoPlayer.Twitch
         /// <param name="privilegedUsers">Login names or user IDs that count as moderators.</param>
         /// <param name="timeProvider">Clock for the cooldowns; <see cref="TimeProvider.System"/> by default.</param>
         public ChatCommandManager(
+            ILog log,
             IChatChannel chat,
             IEnumerable<IChatCommand> commands,
             IEnumerable<string> privilegedUsers,
             TimeProvider? timeProvider = null)
         {
+            _log = log;
             _chat = chat;
             _time = timeProvider ?? TimeProvider.System;
             _privilegedUsers = new HashSet<string>(privilegedUsers, StringComparer.OrdinalIgnoreCase);
@@ -90,7 +93,7 @@ namespace YouTubeVideoPlayer.Twitch
 
         private void OnCommandReceived(object? sender, ChatCommandContext context)
         {
-            HandleAsync(context).FireAndForget($"Chat command !{context.Name} failed.");
+            HandleAsync(context).FireAndForget(_log, $"Chat command !{context.Name} failed.");
         }
 
         private async Task HandleAsync(ChatCommandContext context)
@@ -101,7 +104,7 @@ namespace YouTubeVideoPlayer.Twitch
             // Commands that need moderator rights are ignored silently for everybody else.
             if (command.RequiresModerator && !IsPrivileged(context))
             {
-                Logger.Log($"Ignored !{command.Name} from {context.Username}: not a moderator.");
+                _log.Log($"Ignored !{command.Name} from {context.Username}: not a moderator.");
                 return;
             }
 
@@ -114,12 +117,12 @@ namespace YouTubeVideoPlayer.Twitch
                 {
                     // Only for a shared timer: a command blocked by another one would otherwise look like it was lost.
                     if (!string.IsNullOrEmpty(group))
-                        Logger.Log($"Ignored !{command.Name} from {context.Username}: the shared '{group}' cooldown is running.");
+                        _log.Log($"Ignored !{command.Name} from {context.Username}: the shared '{group}' cooldown is running.");
                     return;
                 }
 
                 _lastExecutionUtc[key] = now;
-                Logger.Log($"Executing !{command.Name} for {context.Username}.");
+                _log.Log($"Executing !{command.Name} for {context.Username}.");
             }
 
             var reply = await command.ExecuteAsync(context);

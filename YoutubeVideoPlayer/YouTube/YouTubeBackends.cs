@@ -66,6 +66,7 @@ namespace YouTubeVideoPlayer.YouTube
         /// default). Not used when <c>ytDlp.extraArguments</c> pass cookies of their own.
         /// </param>
         public static YouTubeBackends Create(
+            ILog log,
             AppSettings.YouTubeSettings settings,
             string? baseDirectory = null,
             TimeProvider? time = null,
@@ -74,7 +75,7 @@ namespace YouTubeVideoPlayer.YouTube
             string? cookiesFile = null)
         {
             var youtubeClient = new YoutubeClient();
-            var explode = new YoutubeExplodeService(youtubeClient);
+            var explode = new YoutubeExplodeService(log, youtubeClient);
             var explodeName = YouTubeBackend.YoutubeExplode.DisplayName();
             var ytDlpName = YouTubeBackend.YtDlp.DisplayName();
 
@@ -88,8 +89,8 @@ namespace YouTubeVideoPlayer.YouTube
                 || a.Equals("--no-cookies", StringComparison.OrdinalIgnoreCase) || a.Equals("--no-cookies-from-browser", StringComparison.OrdinalIgnoreCase));
             var signIn = ownCookies ? null : cookiesFile ?? SignIn.YouTubeSignIn.CookiesFile;
             if (runner != null && signIn != null)
-                YtDlpService.DeleteLeftoverCookieCopies(signIn);
-            var ytDlp = runner == null ? null : new YtDlpService(runner, settings.YtDlp.ExtraArguments, time, signIn);
+                YtDlpService.DeleteLeftoverCookieCopies(log, signIn);
+            var ytDlp = runner == null ? null : new YtDlpService(log, runner, settings.YtDlp.ExtraArguments, time, signIn);
 
             if (settings.SelectedBackend == YouTubeBackend.YtDlp)
             {
@@ -102,14 +103,14 @@ namespace YouTubeVideoPlayer.YouTube
                 }
 
                 return settings.Fallback
-                    ? new YouTubeBackends(new FallbackYouTubeService(ytDlp, ytDlpName, explode, explodeName, time),
+                    ? new YouTubeBackends(new FallbackYouTubeService(log, ytDlp, ytDlpName, explode, explodeName, time),
                         $"{ytDlpName} ({exe}), falling back to {explodeName}", youtubeClient, ytDlp, runner, null)
                     : new YouTubeBackends(ytDlp, $"{ytDlpName} ({exe})", youtubeClient, ytDlp, runner, null);
             }
 
             if (ytDlp != null)
             {
-                return new YouTubeBackends(new FallbackYouTubeService(explode, explodeName, ytDlp, ytDlpName, time),
+                return new YouTubeBackends(new FallbackYouTubeService(log, explode, explodeName, ytDlp, ytDlpName, time),
                     $"{explodeName}, falling back to {ytDlpName} ({exe})", youtubeClient, ytDlp, runner, null);
             }
 

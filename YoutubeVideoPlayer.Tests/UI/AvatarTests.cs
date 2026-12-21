@@ -91,7 +91,7 @@ public class AvatarSetTests
     [Fact]
     public void Load_FindsThePicturesOfEachOverlay()
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder);
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder);
 
         Assert.Equal(new[] { "current_1", "current_2", "current_3", "current_4", "current_5" }, avatars.Current.Select(a => a.Name));
         Assert.Equal("voteNow", avatars.VoteNow?.Name);
@@ -106,7 +106,7 @@ public class AvatarSetTests
     [Fact]
     public void NextCurrent_IsRandom_ButNeverTheSameTwiceInARow()
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder, new Random(7));
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder, new Random(7));
 
         var picks = Enumerable.Range(0, 200).Select(_ => avatars.NextCurrent()!.Name).ToList();
 
@@ -118,7 +118,7 @@ public class AvatarSetTests
     public void OkPng_IsReadAsAStillPicture_AndIsOptional()
     {
         using var dir = new TempDirectory();
-        Assert.Null(AvatarSet.Load(dir.Path).Ok);
+        Assert.Null(AvatarSet.Load(TestLog.Null, dir.Path).Ok);
 
         using (var ok = new Bitmap(64, 48))
         using (var g = Graphics.FromImage(ok))
@@ -128,7 +128,7 @@ public class AvatarSetTests
             ok.Save(dir.File("ok.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
 
-        using var avatars = AvatarSet.Load(dir.Path);
+        using var avatars = AvatarSet.Load(TestLog.Null, dir.Path);
 
         Assert.Equal("ok", avatars.Ok?.Name);
         Assert.False(avatars.Ok!.IsAnimated);
@@ -140,7 +140,7 @@ public class AvatarSetTests
     {
         using var dir = new TempDirectory();
 
-        var avatars = AvatarSet.Load(Path.Combine(dir.Path, "missing"));
+        var avatars = AvatarSet.Load(TestLog.Null, Path.Combine(dir.Path, "missing"));
 
         Assert.Empty(avatars.Current);
         Assert.Null(avatars.NextCurrent());
@@ -156,7 +156,7 @@ public class AvatarSetTests
         File.WriteAllText(dir.File("current_2.gif"), "not a picture");
         File.WriteAllText(dir.File("waiting.gif"), "not a picture either");
 
-        using var avatars = AvatarSet.Load(dir.Path);
+        using var avatars = AvatarSet.Load(TestLog.Null, dir.Path);
 
         Assert.Equal("current_1", Assert.Single(avatars.Current).Name);
         Assert.Same(avatars.Current[0], avatars.NextCurrent()); // only one: it may come again
@@ -170,7 +170,7 @@ public class AvatarAnimationTests
     [Fact]
     public void TheAvatar_PlaysOnlyWhileTheOverlayIsVisible_AndMovesOnWithTheClock() => UiContext.Run(() =>
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder);
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder);
         var time = new FakeTimeProvider();
         using var form = new Form();
         var pill = new OverlayPill(OverlayStyle.BufferingGlyph, timeProvider: time) { Text = "Buffering" };
@@ -198,7 +198,7 @@ public class AvatarAnimationTests
         using var dir = new TempDirectory();
         using (var still = new Bitmap(32, 32))
             still.Save(dir.File("waiting.gif"), System.Drawing.Imaging.ImageFormat.Gif);
-        using var avatars = AvatarSet.Load(dir.Path);
+        using var avatars = AvatarSet.Load(TestLog.Null, dir.Path);
         using var form = new Form();
         var pill = new OverlayPill(OverlayStyle.BufferingGlyph) { Text = "Buffering" };
         form.Controls.Add(pill);
@@ -214,7 +214,7 @@ public class AvatarAnimationTests
     [Fact]
     public void TheCard_TakesANewPicture_EachTimeItOpens_NotOnEveryNewPosition() => UiContext.Run(() =>
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder);
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder);
         var time = new FakeTimeProvider();
         using var form = new Form { Width = 800, Height = 400 };
         var picks = 0;

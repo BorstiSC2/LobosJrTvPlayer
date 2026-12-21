@@ -14,7 +14,8 @@ public sealed class PlaybackSetup : IDisposable
 {
     private readonly Queue<string> _nextIds = new();
 
-    public PlaybackSetup()
+    /// <param name="log">Where the manager logs; nowhere by default.</param>
+    public PlaybackSetup(ILog? log = null)
     {
         Source.TryGetNextVideoId(null, out _).ReturnsForAnyArgs(call =>
         {
@@ -33,7 +34,7 @@ public sealed class PlaybackSetup : IDisposable
         YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(Resolved((string)call[0])));
 
-        Manager = new PlaybackManager(YouTube, Source, Player, Time);
+        Manager = new PlaybackManager(log ?? TestLog.Null, YouTube, Source, Player, Time);
     }
 
     public FakeTimeProvider Time { get; } = new();

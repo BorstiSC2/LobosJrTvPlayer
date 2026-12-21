@@ -19,19 +19,19 @@ namespace YouTubeVideoPlayer.UI
         public static bool IsRequested(string[] args) => args.Any(a => a.Equals(Argument, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Shows the sign-in window until it is closed.</summary>
-        public static void Run()
+        public static void Run(ILog log)
         {
-            var settings = AppSettings.Load();
+            var settings = AppSettings.Load(log);
             var ytDlpPath = YtDlpLocator.Find(settings.YouTube.YtDlp.Path, AppDomain.CurrentDomain.BaseDirectory);
-            Logger.Log($"YouTube sign-in window opened ({Argument}).");
-            Application.Run(new YouTubeSignInDialog(TestLookup(ytDlpPath)));
+            log.Log($"YouTube sign-in window opened ({Argument}).");
+            Application.Run(new YouTubeSignInDialog(log, TestLookup(log, ytDlpPath)));
         }
 
         /// <summary>
         /// What "Test with yt-dlp" looks a video up with: yt-dlp at <paramref name="ytDlpPath"/> with the cookies file it is
         /// given; <c>null</c> without yt-dlp.
         /// </summary>
-        public static Func<string, IYouTubeService>? TestLookup(string? ytDlpPath) =>
-            ytDlpPath == null ? null : cookiesFile => new YtDlpService(new YtDlpProcess(ytDlpPath), cookiesFile: cookiesFile);
+        public static Func<string, IYouTubeService>? TestLookup(ILog log, string? ytDlpPath) =>
+            ytDlpPath == null ? null : cookiesFile => new YtDlpService(log, new YtDlpProcess(ytDlpPath), cookiesFile: cookiesFile);
     }
 }

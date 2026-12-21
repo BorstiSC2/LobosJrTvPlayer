@@ -12,10 +12,12 @@ namespace YouTubeVideoPlayer.Twitch.Auth
     {
         public const string FileName = "twitchtoken.json";
 
+        private readonly ILog _log;
         private readonly string _path;
 
-        public TwitchTokenStore(string? baseDirectory = null)
+        public TwitchTokenStore(ILog log, string? baseDirectory = null)
         {
+            _log = log;
             _path = Path.Combine(baseDirectory ?? AppDomain.CurrentDomain.BaseDirectory, FileName);
         }
 
@@ -24,13 +26,13 @@ namespace YouTubeVideoPlayer.Twitch.Auth
         {
             try
             {
-                var token = JsonFile.ReadOrQuarantine<TwitchToken>(_path, "a new Twitch sign-in is needed.");
+                var token = JsonFile.ReadOrQuarantine<TwitchToken>(_log, _path, "a new Twitch sign-in is needed.");
                 return token == null || string.IsNullOrEmpty(token.RefreshToken) ? null : token;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Not readable right now (locked, no access) is no sign of a damaged file: leave it alone.
-                Logger.Log($"Could not read {FileName} right now; the file is left as it is.", ex);
+                _log.Log($"Could not read {FileName} right now; the file is left as it is.", ex);
                 return null;
             }
         }

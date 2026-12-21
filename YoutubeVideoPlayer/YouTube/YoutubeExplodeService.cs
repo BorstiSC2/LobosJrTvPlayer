@@ -13,10 +13,12 @@ namespace YouTubeVideoPlayer.YouTube
     /// <summary><see cref="IYouTubeService"/> on top of the YoutubeExplode library (no official API key needed).</summary>
     public sealed class YoutubeExplodeService : IYouTubeService
     {
+        private readonly ILog _log;
         private readonly YoutubeClient _yt;
 
-        public YoutubeExplodeService(YoutubeClient youtubeClient)
+        public YoutubeExplodeService(ILog log, YoutubeClient youtubeClient)
         {
+            _log = log;
             _yt = youtubeClient;
         }
 
@@ -50,7 +52,7 @@ namespace YouTubeVideoPlayer.YouTube
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var streams = SelectStreams(manifest, videoIdOrUrl);
+            var streams = SelectStreams(_log, manifest, videoIdOrUrl);
             return new ResolvedVideo(video.Title ?? string.Empty, video.Duration, streams.VideoUrl, streams.AudioUrl);
         }
 
@@ -69,7 +71,7 @@ namespace YouTubeVideoPlayer.YouTube
             return ids;
         }
 
-        internal static SelectedStreams SelectStreams(StreamManifest manifest, string videoIdOrUrl)
+        internal static SelectedStreams SelectStreams(ILog log, StreamManifest manifest, string videoIdOrUrl)
         {
             var candidates = new List<StreamCandidate>();
 
@@ -86,7 +88,7 @@ namespace YouTubeVideoPlayer.YouTube
             catch (Exception ex)
             {
                 // If the API throws for any reason, fall back to the muxed streams below.
-                Logger.Log("Exception occured trying to assign video and audio streams.", ex);
+                log.Log("Exception occured trying to assign video and audio streams.", ex);
                 candidates.Clear();
             }
 
@@ -94,7 +96,7 @@ namespace YouTubeVideoPlayer.YouTube
                 .Select(s => new StreamCandidate(
                     StreamKind.Muxed, s.Url, s.Bitrate.BitsPerSecond, s.VideoCodec, s.VideoQuality.MaxHeight)));
 
-            return StreamSelector.SelectAndLog(candidates, videoIdOrUrl, YouTubeBackend.YoutubeExplode.DisplayName());
+            return StreamSelector.SelectAndLog(log, candidates, videoIdOrUrl, YouTubeBackend.YoutubeExplode.DisplayName());
         }
     }
 }

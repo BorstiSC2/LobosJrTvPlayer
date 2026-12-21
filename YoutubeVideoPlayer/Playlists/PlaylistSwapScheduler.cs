@@ -42,6 +42,7 @@ namespace YouTubeVideoPlayer.Playlists
         /// <summary>The wait after a swap that failed (e.g. <c>playlists.json</c> could not be saved).</summary>
         public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
 
+        private readonly ILog _log;
         private readonly IPlaylistRotation _playlists;
         private readonly IVideoRequests _playback;
         private readonly Func<bool> _isVoteRunning;
@@ -64,12 +65,14 @@ namespace YouTubeVideoPlayer.Playlists
         /// The autovote's <see cref="AutoVoteManager.LeadTime"/>; <see cref="AutoVoteManager.DefaultLeadTime"/> without the Twitch bot.
         /// </param>
         public PlaylistSwapScheduler(
+            ILog log,
             IPlaylistRotation playlists,
             IVideoRequests playback,
             Func<bool>? isVoteRunning = null,
             TimeProvider? timeProvider = null,
             TimeSpan? autoVoteLeadTime = null)
         {
+            _log = log;
             _context = SynchronizationContext.Current
                 ?? throw new InvalidOperationException("PlaylistSwapScheduler must be created on the UI thread.");
 
@@ -105,13 +108,13 @@ namespace YouTubeVideoPlayer.Playlists
             {
                 // It swaps as soon as another playlist can be played again (e.g. after an update).
                 if (!_nothingToSwapToLogged)
-                    Logger.Log("The automatic playlist swap is due, but no other playlist can be played.");
+                    _log.Log("The automatic playlist swap is due, but no other playlist can be played.");
                 _nothingToSwapToLogged = true;
                 return;
             }
 
             _nothingToSwapToLogged = false;
-            SwapAsync(next).FireAndForget("The automatic playlist swap failed.");
+            SwapAsync(next).FireAndForget(_log, "The automatic playlist swap failed.");
         }
 
         /// <summary>Whether the next playlist can take over now without cutting a video short or dropping a vote's winner.</summary>
@@ -137,12 +140,12 @@ namespace YouTubeVideoPlayer.Playlists
             _swapping = true;
             try
             {
-                Logger.Log($"Automatic playlist swap: \"{next.Title}\" takes over after the current video.");
+                _log.Log($"Automatic playlist swap: \"{next.Title}\" takes over after the current video.");
                 await _playlists.SelectAsync(next.Key, keepCurrentVideo: true);
             }
             catch (Exception ex)
             {
-                Logger.Log($"The automatic swap to playlist \"{next.Title}\" failed; trying again in {RetryDelay.TotalMinutes:0} minute(s).", ex);
+                _log.Log($"The automatic swap to playlist \"{next.Title}\" failed; trying again in {RetryDelay.TotalMinutes:0} minute(s).", ex);
                 _retryAt = _time.GetUtcNow() + RetryDelay;
             }
             finally

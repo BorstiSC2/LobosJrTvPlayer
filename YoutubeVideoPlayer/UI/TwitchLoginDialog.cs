@@ -14,6 +14,7 @@ namespace YouTubeVideoPlayer.UI
     /// </summary>
     public sealed class TwitchLoginDialog : DialogForm
     {
+        private readonly ILog _log;
         private readonly IDeviceCodeSignIn _tokens;
         private readonly string _expectedBotLogin;
         private readonly Label _instructionsLabel;
@@ -28,8 +29,9 @@ namespace YouTubeVideoPlayer.UI
         private DeviceCodeInfo? _device;
         private DateTime _expiresAtUtc;
 
-        public TwitchLoginDialog(IDeviceCodeSignIn tokens, string expectedBotLogin) : base("Connect Twitch bot", padding: 14)
+        public TwitchLoginDialog(ILog log, IDeviceCodeSignIn tokens, string expectedBotLogin) : base("Connect Twitch bot", padding: 14)
         {
+            _log = log;
             _tokens = tokens;
             _expectedBotLogin = expectedBotLogin.Trim().ToLowerInvariant();
 
@@ -139,7 +141,7 @@ namespace YouTubeVideoPlayer.UI
             }
             catch (Exception ex)
             {
-                Logger.Log("Twitch sign-in failed.", ex);
+                _log.Log("Twitch sign-in failed.", ex);
                 if (IsDisposed || cancellation.IsCancellationRequested)
                     return;
 
@@ -185,7 +187,7 @@ namespace YouTubeVideoPlayer.UI
             }
             catch (Exception ex)
             {
-                Logger.Log("Opening the browser failed.", ex);
+                _log.Log("Opening the browser failed.", ex);
                 Clipboard.SetText(_device.VerificationUri);
                 SetStatus($"The browser could not be opened. The link was copied to the clipboard: {_device.VerificationUri}", isError: true);
             }

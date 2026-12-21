@@ -26,6 +26,7 @@ namespace YouTubeVideoPlayer.Playlists
     /// </remarks>
     public sealed class PlaylistManager : IPlaylistManager
     {
+        private readonly ILog _log;
         private readonly IYouTubeService _youtube;
         private readonly IPlaylistStore _store;
         private readonly IPlaylistCache _cache;
@@ -44,8 +45,10 @@ namespace YouTubeVideoPlayer.Playlists
         /// <param name="timeProvider">The clock for the automatic swap; <see cref="TimeProvider.System"/> by default.</param>
         /// <param name="random">Picks shuffled videos and random playlists; a new <see cref="Random"/> by default.</param>
         public PlaylistManager(
+            ILog log,
             IYouTubeService youtube, IPlaylistStore store, IPlaylistCache cache, TimeProvider? timeProvider = null, Random? random = null)
         {
+            _log = log;
             _youtube = youtube;
             _store = store;
             _cache = cache;
@@ -54,7 +57,7 @@ namespace YouTubeVideoPlayer.Playlists
             _picker = new NextVideoPicker(_random);
             _progress = new PlaylistProgressTracker(() => SelectedPlaylist, Find, Save);
             _loader = new PlaylistLoader(
-                youtube, cache, _time, () => PlaylistsChanged?.Invoke(this, EventArgs.Empty), _playlists.Contains);
+                log, youtube, cache, _time, () => PlaylistsChanged?.Invoke(this, EventArgs.Empty), _playlists.Contains);
         }
 
         public IReadOnlyList<PlaylistInfo> Playlists => _playlists;
@@ -125,7 +128,7 @@ namespace YouTubeVideoPlayer.Playlists
 
             RebuildPool(selectionChanged: false);
             IsInitialized = true;
-            LoadRemainingInBackgroundAsync().FireAndForget("Loading playlists in the background failed.");
+            LoadRemainingInBackgroundAsync().FireAndForget(_log, "Loading playlists in the background failed.");
         }
 
         /// <summary>
@@ -180,7 +183,7 @@ namespace YouTubeVideoPlayer.Playlists
                 throw;
             }
 
-            Logger.Log($"Playlist '{playlist.Title}' now plays {(shuffle ? "in random order" : "in playlist order")}.");
+            _log.Log($"Playlist '{playlist.Title}' now plays {(shuffle ? "in random order" : "in playlist order")}.");
             if (playlist.Key == SelectedKey)
                 SequenceChanged?.Invoke(this, EventArgs.Empty); // a video that was chosen in advance may not fit anymore
             PlaylistsChanged?.Invoke(this, EventArgs.Empty);
@@ -257,7 +260,7 @@ namespace YouTubeVideoPlayer.Playlists
                 throw;
             }
 
-            Logger.Log(enabled
+            _log.Log(enabled
                 ? $"Automatic playlist swap on: every {FormatInterval(AutoSwapInterval)}, the next one at {NextSwapUtc:u}."
                 : $"Automatic playlist swap off (interval {FormatInterval(AutoSwapInterval)}).");
             AutoSwapChanged?.Invoke(this, EventArgs.Empty);
@@ -290,7 +293,7 @@ namespace YouTubeVideoPlayer.Playlists
                 throw;
             }
 
-            Logger.Log(random ? "The next playlist is picked at random." : "The playlists take turns in the order of the list.");
+            _log.Log(random ? "The next playlist is picked at random." : "The playlists take turns in the order of the list.");
             AutoSwapChanged?.Invoke(this, EventArgs.Empty);
         }
 
@@ -526,7 +529,7 @@ namespace YouTubeVideoPlayer.Playlists
                 SelectedKey = null;
 
             if (swapTurnedOff)
-                Logger.Log("Automatic playlist swap disabled: fewer than two playlists are left.");
+                _log.Log("Automatic playlist swap disabled: fewer than two playlists are left.");
 
             PlaylistsChanged?.Invoke(this, EventArgs.Empty);
 
@@ -599,7 +602,7 @@ namespace YouTubeVideoPlayer.Playlists
                     RebuildPool(selectionChanged: false);
             }
 
-            Logger.Log($"Background playlist loading finished ({_playlists.Count(p => p.State == PlaylistLoadState.Loaded)}/{_playlists.Count} loaded).");
+            _log.Log($"Background playlist loading finished ({_playlists.Count(p => p.State == PlaylistLoadState.Loaded)}/{_playlists.Count} loaded).");
         }
 
         private void RebuildPool(bool selectionChanged, bool keepCurrentVideo = false)
@@ -638,7 +641,7 @@ namespace YouTubeVideoPlayer.Playlists
             }
             catch (Exception ex)
             {
-                Logger.Log("Saving playlists.json failed.", ex);
+                _log.Log("Saving playlists.json failed.", ex);
                 throw;
             }
         }

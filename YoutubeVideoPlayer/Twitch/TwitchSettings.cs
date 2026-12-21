@@ -4,6 +4,7 @@ using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
+using YouTubeVideoPlayer.Infrastructure;
 
 namespace YouTubeVideoPlayer.Twitch
 {
@@ -206,7 +207,7 @@ namespace YouTubeVideoPlayer.Twitch
         /// <c>null</c> if the file is missing, cannot be read or the bot is not set up.
         /// </summary>
         /// <param name="baseDirectory">Folder containing the file; the application folder by default.</param>
-        public static TwitchSettings? Load(string? baseDirectory = null) => TwitchSettingsFile.Load(baseDirectory);
+        public static TwitchSettings? Load(ILog log, string? baseDirectory = null) => TwitchSettingsFile.Load(log, baseDirectory);
 
         /// <summary>
         /// Every setting with its default, in the order of the file (the example file has the same): what

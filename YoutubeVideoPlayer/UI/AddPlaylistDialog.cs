@@ -16,6 +16,7 @@ namespace YouTubeVideoPlayer.UI
     {
         private const int LookupDelayMs = 500;
 
+        private readonly ILog _log;
         private readonly IPlaylistLibrary _playlists;
         private readonly TextBox _linkBox;
         private readonly TextBox _nameBox;
@@ -26,8 +27,9 @@ namespace YouTubeVideoPlayer.UI
         private YouTubePlaylistDetails? _details;
         private string? _autoFilledName;
 
-        public AddPlaylistDialog(IPlaylistLibrary playlists) : base("Add playlist")
+        public AddPlaylistDialog(ILog log, IPlaylistLibrary playlists) : base("Add playlist")
         {
+            _log = log;
             _playlists = playlists;
 
             var layout = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
@@ -62,7 +64,7 @@ namespace YouTubeVideoPlayer.UI
             _lookupDelayTimer.Tick += (_, __) =>
             {
                 _lookupDelayTimer.Stop();
-                LookUpPlaylistAsync().FireAndForget("Looking up the playlist failed.");
+                LookUpPlaylistAsync().FireAndForget(_log, "Looking up the playlist failed.");
             };
 
             _linkBox.TextChanged += (_, __) => OnLinkChanged();
@@ -141,7 +143,7 @@ namespace YouTubeVideoPlayer.UI
                 if (IsDisposed || cancellation.IsCancellationRequested)
                     return;
 
-                Logger.Log($"Looking up playlist '{link}' failed.", ex);
+                _log.Log($"Looking up playlist '{link}' failed.", ex);
                 SetStatus($"The playlist could not be found on YouTube: {ex.Message}", isError: true);
             }
             finally

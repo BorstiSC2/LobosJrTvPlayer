@@ -28,7 +28,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         /// The text to show when a newer yt-dlp than the installed one has been released; <c>null</c> when it is current
         /// (a nightly build newer than the latest release counts as current) or when the check failed (only logged).
         /// </summary>
-        public static async Task<string?> CheckAsync(IYtDlpRunner runner, HttpClient http, TimeProvider time, CancellationToken cancellationToken)
+        public static async Task<string?> CheckAsync(ILog log, IYtDlpRunner runner, HttpClient http, TimeProvider time, CancellationToken cancellationToken)
         {
             using var limit = new CancellationTokenSource(TimeLimit, time);
             using var check = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
@@ -43,11 +43,11 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
                 var latestVersion = Parse(latest) ?? throw new FormatException($"The latest yt-dlp release is called '{latest}'.");
                 if (Compare(installedVersion, latestVersion) >= 0)
                 {
-                    Logger.Log($"yt-dlp {installed} is installed; the latest release is {latest}.");
+                    log.Log($"yt-dlp {installed} is installed; the latest release is {latest}.");
                     return null;
                 }
 
-                Logger.Log($"yt-dlp {installed} is installed, but {latest} has been released; the user is told at startup.");
+                log.Log($"yt-dlp {installed} is installed, but {latest} has been released; the user is told at startup.");
                 var folder = Path.GetDirectoryName(runner.ExecutablePath);
                 return $"A newer yt-dlp is available: {latest} (installed: {installed}).{Environment.NewLine}{Environment.NewLine}" +
                        "YouTube changes often, and an old yt-dlp can stop finding videos. To update it, run \"yt-dlp -U\" " +
@@ -58,7 +58,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
             {
                 _ = installedTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 _ = latestTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                Logger.Log(limit.IsCancellationRequested
+                log.Log(limit.IsCancellationRequested
                     ? $"Could not check for a newer yt-dlp: no answer within {TimeLimit.TotalSeconds:0} seconds."
                     : $"Could not check for a newer yt-dlp: {ex.Message}");
                 return null;

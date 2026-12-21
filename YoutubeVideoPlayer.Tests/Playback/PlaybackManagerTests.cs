@@ -15,7 +15,7 @@ public class PlaybackManagerTests
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new PlaybackManager(
+            Assert.Throws<InvalidOperationException>(() => new PlaybackManager(TestLog.Null, 
                 Substitute.For<IYouTubeService>(), Substitute.For<IVideoSource>(), Substitute.For<IMediaPlayer>()));
         }
         finally

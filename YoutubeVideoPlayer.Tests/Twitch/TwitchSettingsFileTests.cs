@@ -18,7 +18,7 @@ public class TwitchSettingsFileTests
         using var dir = new TempDirectory();
         File.WriteAllText(dir.File(TwitchSettings.FileName), Version1File);
 
-        var settings = TwitchSettingsFile.Load(dir.Path, new FakeTimeProvider(Now))!;
+        var settings = TwitchSettingsFile.Load(TestLog.Null, dir.Path, new FakeTimeProvider(Now))!;
 
         Assert.Equal("examplechannel", settings.VodChannel);
         Assert.Equal(Version1File, File.ReadAllText(dir.File("twitchsettings.v1.json.bak")));
@@ -34,7 +34,7 @@ public class TwitchSettingsFileTests
         var time = new FakeTimeProvider(Now);
         time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Test+2", TimeSpan.FromHours(2), "Test+2", "Test+2"));
 
-        TwitchSettingsFile.Load(dir.Path, time);
+        TwitchSettingsFile.Load(TestLog.Null, dir.Path, time);
 
         Assert.Equal("earlier", File.ReadAllText(dir.File("twitchsettings.v1.json.bak")));
         Assert.Equal(Version1File, File.ReadAllText(dir.File("twitchsettings.v1-20261221-163005.json.bak")));
@@ -56,7 +56,7 @@ public class TwitchSettingsFileTests
         File.WriteAllText(dir.File(TwitchSettings.FileName),
             """{ "version": 2, "vodChannel": "#ExampleChannel", "voteSkip": { "durationSeconds": 3 } }""");
 
-        var settings = TwitchSettings.Load(dir.Path)!;
+        var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
         Assert.Equal("examplechannel", settings.VodChannel);
         Assert.Equal(TwitchSettings.MinVoteSeconds, settings.VoteSkip.DurationSeconds);

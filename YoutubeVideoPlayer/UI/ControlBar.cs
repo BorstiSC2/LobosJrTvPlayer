@@ -16,6 +16,7 @@ namespace YouTubeVideoPlayer.UI
     /// </summary>
     public sealed class ControlBar : Panel
     {
+        private readonly ILog _log;
         private readonly IPlayback _playback;
         private readonly ITwitchConnection? _twitch;
         private readonly IAutoVoteControl? _autoVote;
@@ -31,8 +32,10 @@ namespace YouTubeVideoPlayer.UI
         /// <param name="canSignInToTwitch">The bot signs in through the app: the status label opens the sign-in.</param>
         /// <param name="offersYouTubeSignIn">Adds the "YouTube sign-in" button.</param>
         public ControlBar(
+            ILog log,
             IPlayback playback, ITwitchConnection? twitch, IAutoVoteControl? autoVote, bool canSignInToTwitch, bool offersYouTubeSignIn)
         {
+            _log = log;
             _playback = playback;
             _twitch = twitch;
             _autoVote = autoVote;
@@ -82,8 +85,8 @@ namespace YouTubeVideoPlayer.UI
             AddButton("Playlists", (_, __) => PlaylistsRequested?.Invoke(this, EventArgs.Empty));
             AddButton("Next", (_, __) =>
             {
-                Logger.Log("Next button: skipping the current video.");
-                _playback.SkipAsync().FireAndForget("Skipping via the Next button failed.");
+                _log.Log("Next button: skipping the current video.");
+                _playback.SkipAsync().FireAndForget(_log, "Skipping via the Next button failed.");
             });
             AddButton("Fullscreen", (_, __) => FullscreenRequested?.Invoke(this, EventArgs.Empty));
             AddButton("Borderless", (_, __) => BorderlessRequested?.Invoke(this, EventArgs.Empty));
@@ -203,8 +206,8 @@ namespace YouTubeVideoPlayer.UI
 
             if (_playback.IsStandby)
             {
-                Logger.Log("Play button: starting playback.");
-                _playback.PlayNextAsync().FireAndForget("Starting playback via the Play button failed.");
+                _log.Log("Play button: starting playback.");
+                _playback.PlayNextAsync().FireAndForget(_log, "Starting playback via the Play button failed.");
             }
             else if (_playback.IsPaused)
                 _playback.Resume();

@@ -10,7 +10,7 @@ namespace YouTubeVideoPlayer.Twitch
         /// Sends a chat message; a failure is only logged (with <paramref name="failureLog"/>), so a failing chat never
         /// stops what sends it (a vote, the playback of its winner).
         /// </summary>
-        public static async Task TrySendAsync(this IChatChannel chat, string message, string failureLog)
+        public static async Task TrySendAsync(this IChatChannel chat, ILog log, string message, string failureLog)
         {
             try
             {
@@ -18,7 +18,7 @@ namespace YouTubeVideoPlayer.Twitch
             }
             catch (Exception ex)
             {
-                Logger.Log(failureLog, ex);
+                log.Log(failureLog, ex);
             }
         }
     }

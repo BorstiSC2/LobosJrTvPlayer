@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.Playback;
 using YouTubeVideoPlayer.Playlists;
 using YouTubeVideoPlayer.Twitch.Auth;
@@ -28,6 +29,7 @@ namespace YouTubeVideoPlayer.Twitch
         private bool _disposed;
 
         private TwitchFeatures(
+            ILog log,
             TwitchSettings settings,
             IPlayback playback,
             IPlaylistManager playlists,
@@ -36,11 +38,12 @@ namespace YouTubeVideoPlayer.Twitch
         {
             BotLogin = settings.SignIn.BotLogin;
             Tokens = settings.UsesAppSignIn
-                ? new TwitchTokenManager(new TwitchAuthClient(settings.SignIn.ClientId), new TwitchTokenStore())
+                ? new TwitchTokenManager(log, new TwitchAuthClient(settings.SignIn.ClientId), new TwitchTokenStore(log))
                 : null;
-            Chat = new TwitchChatService(settings, Tokens);
+            Chat = new TwitchChatService(log, settings, Tokens);
 
             Votes = new SkipVoteManager(
+                log,
                 Chat,
                 playback,
                 playlists,
@@ -55,6 +58,7 @@ namespace YouTubeVideoPlayer.Twitch
                 TimeSpan.FromMinutes(settings.ChatterAverage.WindowMinutes),
                 TimeSpan.FromMinutes(settings.ChatterAverage.BucketMinutes));
             VoteSkip = new VoteSkipManager(
+                log,
                 Chat,
                 playback,
                 Votes,
@@ -67,25 +71,27 @@ namespace YouTubeVideoPlayer.Twitch
             };
             VoteRegistry = new VoteRegistry(Votes, VoteSkip);
             AutoVote = new AutoVoteManager(
+                log,
                 Chat,
                 playback,
                 Votes,
                 leadTime: TimeSpan.FromSeconds(settings.AutoVote.LeadTimeSeconds),
                 isOtherVoteRunning: () => VoteSkip.IsRunning,
                 voteDuration: TimeSpan.FromSeconds(settings.AutoVote.DurationSeconds));
-            _announcer = new PlaylistAnnouncer(Chat, playlists, playback);
+            _announcer = new PlaylistAnnouncer(log, Chat, playlists, playback);
 
             // The main channel is only watched through the Twitch API; the bot stays in the VOD chat.
             if (settings.MainChannel.Length > 0)
             {
                 _streams = new TwitchStreamClient(TwitchStreamClient.CredentialsFor(settings, Tokens));
-                _mainChannel = new MainChannelWatcher(Chat, _streams, settings.MainChannel);
+                _mainChannel = new MainChannelWatcher(log, Chat, _streams, settings.MainChannel);
                 _mainChannel.Start();
             }
 
             _commands = new ChatCommandManager(
+                log,
                 Chat,
-                ChatCommandCatalog.Create(settings.CommandCooldownSeconds, playback, playlists, AutoVote, Tokens,
+                ChatCommandCatalog.Create(log, settings.CommandCooldownSeconds, playback, playlists, AutoVote, Tokens,
                     Votes, VoteSkip, VoteRegistry, showNowPlaying, () => _commands!.Commands),
                 settings.PrivilegedUsers);
         }
@@ -113,8 +119,8 @@ namespace YouTubeVideoPlayer.Twitch
         /// </summary>
         /// <param name="showNowPlaying">Brings the "now playing" card up (<c>!current</c>).</param>
         public static TwitchFeatures? Create(
-            TwitchSettings? settings, IPlayback playback, IPlaylistManager playlists, IYouTubeService youtube, Action showNowPlaying) =>
-            settings is { IsComplete: true } ? new TwitchFeatures(settings, playback, playlists, youtube, showNowPlaying) : null;
+            ILog log, TwitchSettings? settings, IPlayback playback, IPlaylistManager playlists, IYouTubeService youtube, Action showNowPlaying) =>
+            settings is { IsComplete: true } ? new TwitchFeatures(log, settings, playback, playlists, youtube, showNowPlaying) : null;
 
         /// <summary>
         /// Stops the votes, the announcements and the commands, then disconnects the chat (on the thread pool, because the

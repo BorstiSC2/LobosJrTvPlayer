@@ -18,7 +18,7 @@ public class YtDlpUpdateCheckTests
         _github.Respond = _ => (HttpStatusCode.OK, $$"""{ "tag_name": "{{tag}}", "name": "yt-dlp {{tag}}" }""");
 
     private Task<string?> CheckAsync() =>
-        YtDlpUpdateCheck.CheckAsync(_ytDlp, new HttpClient(_github), _time, CancellationToken.None);
+        YtDlpUpdateCheck.CheckAsync(TestLog.Null, _ytDlp, new HttpClient(_github), _time, CancellationToken.None);
 
     [Fact]
     public async Task AnOlderInstalledVersion_GivesANotice_ThatNamesBothVersions_AndHowToUpdate()

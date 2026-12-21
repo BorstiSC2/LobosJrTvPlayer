@@ -17,6 +17,10 @@ namespace YouTubeVideoPlayer.Playback
     /// </remarks>
     internal sealed class SerializedOperationRunner
     {
+        private readonly ILog _log;
+
+        public SerializedOperationRunner(ILog log) => _log = log;
+
         private CancellationTokenSource? _cancellationTokenSource;
         private Task? _task;
         private bool _cancelled;
@@ -45,7 +49,7 @@ namespace YouTubeVideoPlayer.Playback
             {
                 var previousTask = _task;
 
-                Logger.Log("Cancelling previous PlayNextAsync operation...");
+                _log.Log("Cancelling previous PlayNextAsync operation...");
 
                 await previousCancellationTokenSource.CancelAsync();
 
@@ -61,7 +65,7 @@ namespace YouTubeVideoPlayer.Playback
                     }
                     catch (Exception ex)
                     {
-                        Logger.Log("Previous PlayNextAsync operation failed.", ex);
+                        _log.Log("Previous PlayNextAsync operation failed.", ex);
                     }
                 }
 

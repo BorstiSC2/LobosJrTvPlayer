@@ -25,6 +25,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     {
         private const string SendFailedLog = "Sending a vote-skip message to the chat failed.";
 
+        private readonly ILog _log;
         private readonly IChatChannel _chat;
         private readonly IPlaybackTransport _playback;
         private readonly INextVideoVote _votes;
@@ -39,6 +40,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// <param name="cooldown">How long <c>!voteskip</c> is blocked after the chat chose to stay.</param>
         /// <param name="percent">The share of the average chatters (1-100) that has to vote <c>!skip</c>.</param>
         public VoteSkipManager(
+            ILog log,
             IChatChannel chat,
             IPlaybackTransport playback,
             INextVideoVote votes,
@@ -48,6 +50,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             int percent,
             TimeProvider? timeProvider = null)
         {
+            _log = log;
             _chat = chat;
             _playback = playback;
             _votes = votes;
@@ -139,9 +142,9 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             _session = session;
             OnDisplayChanged();
 
-            Logger.Log($"Vote-skip started by {startedBy.Login} for \"{current.Title}\": needs {session.Required} !skip votes (average {average:0.##} chatters).");
+            _log.Log($"Vote-skip started by {startedBy.Login} for \"{current.Title}\": needs {session.Required} !skip votes (average {average:0.##} chatters).");
             VoteCountdown.GuardAsync(() => RunAsync(session, startedBy.DisplayName), () => EndSession(session))
-                .FireAndForget("The vote-skip failed.");
+                .FireAndForget(_log, "The vote-skip failed.");
             return null;
         }
 
@@ -164,7 +167,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 return null;
 
             EndSession(session);
-            Logger.Log($"Vote-skip cancelled by {cancelledBy.Login}.");
+            _log.Log($"Vote-skip cancelled by {cancelledBy.Login}.");
             return $"The !voteskip vote was cancelled by {cancelledBy.DisplayName}.";
         }
 
@@ -216,7 +219,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             {
                 // The result stays on the ticker until the vote for the next video shows: no gap in between, in which the
                 // strip would collapse and the "now playing" card could come up for a moment.
-                Logger.Log($"Vote-skip succeeded: !skip {skip}, !stay {stay} (needed {session.Required}).");
+                _log.Log($"Vote-skip succeeded: !skip {skip}, !stay {stay} (needed {session.Required}).");
                 await SendAsync($"The chat voted to skip \"{title}\" (!skip {skip}, !stay {stay})!");
                 if (token.IsCancellationRequested)
                     return; // cancelled (!cancelvote) or closing meanwhile
@@ -231,7 +234,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             var message = skip > stay
                 ? $"!skip won {skip}:{stay}, but it needed {Votes(session.Required)} – \"{title}\" stays. {again}"
                 : $"The chat voted to stay (!stay {stay}, !skip {skip}) – \"{title}\" keeps playing. {again}";
-            Logger.Log($"Vote-skip failed: !skip {skip}, !stay {stay} (needed {session.Required}).");
+            _log.Log($"Vote-skip failed: !skip {skip}, !stay {stay} (needed {session.Required}).");
             await SendAsync(message);
         }
 
@@ -246,7 +249,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             if (reply == null)
                 return;
 
-            Logger.Log($"The vote for the next video did not start after a vote-skip: {reply}");
+            _log.Log($"The vote for the next video did not start after a vote-skip: {reply}");
             if (_votes.IsRunning)
                 return; // another vote picks the next video anyway
 
@@ -262,12 +265,12 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             // The video the vote was about is gone: there is nothing left to skip.
             EndSession(session);
-            Logger.Log("Vote-skip ended: the video changed.");
-            SendAsync("The video changed – the !voteskip vote has ended.").FireAndForget("Sending a vote-skip message failed.");
+            _log.Log("Vote-skip ended: the video changed.");
+            SendAsync("The video changed – the !voteskip vote has ended.").FireAndForget(_log, "Sending a vote-skip message failed.");
         }
 
         /// <summary>A failing chat must not stop the vote.</summary>
-        private Task SendAsync(string message) => _chat.TrySendAsync(message, SendFailedLog);
+        private Task SendAsync(string message) => _chat.TrySendAsync(_log, message, SendFailedLog);
 
         private void EndSession(VoteSkipSession session)
         {

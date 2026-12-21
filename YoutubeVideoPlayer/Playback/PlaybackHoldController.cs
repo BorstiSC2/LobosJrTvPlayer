@@ -11,14 +11,16 @@ namespace YouTubeVideoPlayer.Playback
     /// <remarks>Used on the UI thread only, like its owner.</remarks>
     internal sealed class PlaybackHoldController
     {
+        private readonly ILog _log;
         private readonly TimeProvider _time;
         private Hold? _hold;
         private bool _isWaiting;
         private DateTimeOffset _waitingSince;
         private bool _closed;
 
-        public PlaybackHoldController(TimeProvider time)
+        public PlaybackHoldController(ILog log, TimeProvider time)
         {
+            _log = log;
             _time = time;
         }
 
@@ -70,7 +72,7 @@ namespace YouTubeVideoPlayer.Playback
             var hold = new Hold(this, video);
             if (!_closed)
             {
-                Logger.Log($"The video after \"{video?.Title}\" waits until the hold is released.");
+                _log.Log($"The video after \"{video?.Title}\" waits until the hold is released.");
                 _hold = hold;
             }
 
@@ -105,7 +107,7 @@ namespace YouTubeVideoPlayer.Playback
             _hold = null;
             if (_isWaiting)
             {
-                Logger.Log("The hold was released; playing the next video.");
+                _log.Log("The hold was released; playing the next video.");
                 Released?.Invoke(this, EventArgs.Empty);
             }
         }

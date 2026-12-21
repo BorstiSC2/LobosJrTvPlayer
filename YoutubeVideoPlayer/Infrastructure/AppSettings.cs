@@ -60,7 +60,7 @@ namespace YouTubeVideoPlayer.Infrastructure
         /// defaults and the file is written back. A failed write is only logged.
         /// </summary>
         /// <param name="baseDirectory">Folder containing the file; the application folder by default.</param>
-        public static AppSettings Load(string? baseDirectory = null)
+        public static AppSettings Load(ILog log, string? baseDirectory = null)
         {
             var path = System.IO.Path.Combine(baseDirectory ?? AppDomain.CurrentDomain.BaseDirectory, FileName);
             try
@@ -77,8 +77,8 @@ namespace YouTubeVideoPlayer.Infrastructure
                 }
                 else
                 {
-                    Logger.Log($"{FileName} does not contain a JSON object; the default settings are used.");
-                    return Defaults();
+                    log.Log($"{FileName} does not contain a JSON object; the default settings are used.");
+                    return Defaults(log);
                 }
 
                 var added = new List<string>();
@@ -86,22 +86,22 @@ namespace YouTubeVideoPlayer.Infrastructure
 
                 // Read before writing anything: a file with a value of the wrong type is left as the user wrote it.
                 var settings = completed.ToObject<AppSettings>(JsonSerializer.CreateDefault()) ?? new AppSettings();
-                settings.Normalize();
+                settings.Normalize(log);
 
                 var version = completed["version"] is JValue { Type: JTokenType.Integer } value ? value.Value<int>() : CurrentVersion;
                 if (version > CurrentVersion)
-                    Logger.Log($"{FileName} has version {version}, written by a newer version of the app; it is read as far as understood and not changed.");
+                    log.Log($"{FileName} has version {version}, written by a newer version of the app; it is read as far as understood and not changed.");
                 else if (text == null)
-                    Save(path, completed, $"Created {FileName} with the default settings.");
+                    Save(log, path, completed, $"Created {FileName} with the default settings.");
                 else if (!JToken.DeepEquals(completed, file))
-                    Save(path, completed, $"Wrote {FileName} with every setting. Added with their defaults: {string.Join(", ", added)}.");
+                    Save(log, path, completed, $"Wrote {FileName} with every setting. Added with their defaults: {string.Join(", ", added)}.");
 
                 return settings;
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not read {FileName}; the default settings are used.", ex);
-                return Defaults();
+                log.Log($"Could not read {FileName}; the default settings are used.", ex);
+                return Defaults(log);
             }
         }
 
@@ -112,23 +112,23 @@ namespace YouTubeVideoPlayer.Infrastructure
                 ContractResolver = new CamelCasePropertyNamesContractResolver()
             }));
 
-        private static AppSettings Defaults()
+        private static AppSettings Defaults(ILog log)
         {
             var settings = new AppSettings();
-            settings.Normalize();
+            settings.Normalize(log);
             return settings;
         }
 
-        private static void Save(string path, JObject settings, string message)
+        private static void Save(ILog log, string path, JObject settings, string message)
         {
             try
             {
                 JsonFile.WriteAtomic(path, settings);
-                Logger.Log(message);
+                log.Log(message);
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not write {FileName}; the settings are used anyway, and it is tried again on the next start.", ex);
+                log.Log($"Could not write {FileName}; the settings are used anyway, and it is tried again on the next start.", ex);
                 try
                 {
                     File.Delete(path + ".tmp"); // what WriteAtomic may have left behind
@@ -141,7 +141,7 @@ namespace YouTubeVideoPlayer.Infrastructure
         }
 
         /// <summary>Fills sections the file set to <c>null</c>, trims the values and reads the backend.</summary>
-        private void Normalize()
+        private void Normalize(ILog log)
         {
             YouTube ??= new();
             YouTube.YtDlp ??= new();
@@ -158,7 +158,7 @@ namespace YouTubeVideoPlayer.Infrastructure
 
             var backend = YouTubeBackendNames.Parse(YouTube.Backend);
             if (backend == null)
-                Logger.Log($"youtube.backend '{YouTube.Backend}' in {FileName} is neither 'youtubeExplode' nor 'ytDlp'; YoutubeExplode is used.");
+                log.Log($"youtube.backend '{YouTube.Backend}' in {FileName} is neither 'youtubeExplode' nor 'ytDlp'; YoutubeExplode is used.");
             YouTube.SelectedBackend = backend ?? YouTubeBackend.YoutubeExplode;
         }
     }

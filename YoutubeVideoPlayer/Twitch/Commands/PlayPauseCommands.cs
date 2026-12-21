@@ -11,10 +11,12 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class PlayCommand : IChatCommand
     {
+        private readonly ILog _log;
         private readonly IPlaybackTransport _playback;
 
-        public PlayCommand(IPlaybackTransport playback, TimeSpan cooldown)
+        public PlayCommand(ILog log, IPlaybackTransport playback, TimeSpan cooldown)
         {
+            _log = log;
             _playback = playback;
             Cooldown = cooldown;
         }
@@ -37,7 +39,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
             if (_playback.IsStandby)
             {
                 // Starting the video can take a moment, so reply right away instead of awaiting it.
-                _playback.PlayNextAsync().FireAndForget("Starting playback via !play failed.");
+                _playback.PlayNextAsync().FireAndForget(_log, "Starting playback via !play failed.");
                 reply = $"Playback started (requested by {context.DisplayName}).";
             }
             else if (_playback.IsWaitingForHold)

@@ -46,7 +46,7 @@ public class YtDlpServiceTests
         """;
 
     private static YtDlpService Service(FakeYtDlp runner, IReadOnlyList<string>? extraArguments = null, TimeProvider? time = null) =>
-        new(runner, extraArguments, time);
+        new(TestLog.Null, runner, extraArguments, time);
 
     #region Videos
 
@@ -432,7 +432,7 @@ public class YtDlpServiceTests
     // A long-standing public video (the same as in YoutubeExplodeServiceTests).
     private const string VideoId = "0_twHqFV6Lo";
 
-    private static YtDlpService RealService() => new(new YtDlpProcess(YtDlpIntegrationFactAttribute.Executable!));
+    private static YtDlpService RealService() => new(TestLog.Null, new YtDlpProcess(YtDlpIntegrationFactAttribute.Executable!));
 
     [YtDlpIntegrationFact]
     public async Task Real_Resolve_ReturnsPlayableStreams()
@@ -458,7 +458,7 @@ public class YtDlpServiceTests
         Assert.NotNull(video.UserAgent);
 
         var startAt = TimeSpan.FromHours(1);
-        using var player = new YouTubeVideoPlayer.Playback.VlcMediaPlayer("--vout=dummy", "--aout=dummy");
+        using var player = new YouTubeVideoPlayer.Playback.VlcMediaPlayer(TestLog.Null, "--vout=dummy", "--aout=dummy");
         player.Play(video.VideoUrl, video.AudioUrl, startAt, video.UserAgent);
 
         var deadline = DateTime.UtcNow.AddSeconds(45);
@@ -503,13 +503,12 @@ public class YtDlpServiceTests
     #endregion
 }
 
-[Collection(LoggerCollection.Name)]
 public class YtDlpServiceLogTests
 {
     [Fact]
     public async Task AWarningThatComesWithEveryVideo_IsLoggedOnce_AndTheChosenStreamsNameTheBackend()
     {
-        using var log = new RedirectedLog();
+        var log = new RecordingLog();
         var runner = new FakeYtDlp
         {
             Respond = (arguments, _) => Task.FromResult(new YtDlpOutput(0, """
@@ -517,7 +516,7 @@ public class YtDlpServiceLogTests
                 """, $"WARNING: [youtube] {arguments[^1][^1]}: No supported JavaScript runtime could be found.\n" +
                      "WARNING: ffmpeg not found. The downloaded format may not be the best available.\n"))
         };
-        using var service = new YtDlpService(runner);
+        using var service = new YtDlpService(log, runner);
 
         await service.ResolveAsync("a", CancellationToken.None);
         await service.ResolveAsync("b", CancellationToken.None);

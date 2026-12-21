@@ -27,6 +27,7 @@ namespace YouTubeVideoPlayer.UI
         private static readonly Color BorderColor = Color.FromArgb(208, 208, 208);
         private static readonly Color AccentColor = Color.SeaGreen;
 
+        private readonly ILog _log;
         private readonly IPlaylistManager _playlists;
         private readonly ListView _listView;
         private readonly Label _statusLabel;
@@ -42,8 +43,9 @@ namespace YouTubeVideoPlayer.UI
         private bool _refreshing;
         private bool _busy;
 
-        public PlaylistDialog(IPlaylistManager playlists)
+        public PlaylistDialog(ILog log, IPlaylistManager playlists)
         {
+            _log = log;
             _playlists = playlists;
 
             Text = "Playlists";
@@ -469,7 +471,7 @@ namespace YouTubeVideoPlayer.UI
 
         private void ReportError(Exception ex)
         {
-            Logger.Log("Playlist dialog action failed.", ex);
+            _log.Log("Playlist dialog action failed.", ex);
             if (IsDisposed)
                 return;
 
@@ -497,7 +499,7 @@ namespace YouTubeVideoPlayer.UI
         {
             string title;
             string url;
-            using (var dialog = new AddPlaylistDialog(_playlists))
+            using (var dialog = new AddPlaylistDialog(_log, _playlists))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                     return;
@@ -585,6 +587,7 @@ namespace YouTubeVideoPlayer.UI
             try
             {
                 result = await PlaylistBatchUpdater.UpdateAsync(
+                    _log,
                     _playlists,
                     playlists,
                     starting: (number, playlist) =>

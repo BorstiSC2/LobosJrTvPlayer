@@ -19,6 +19,7 @@ namespace YouTubeVideoPlayer.Playlists
     /// </remarks>
     internal sealed class PlaylistLoader
     {
+        private readonly ILog _log;
         private readonly IYouTubeService _youtube;
         private readonly IPlaylistCache _cache;
         private readonly TimeProvider _time;
@@ -30,8 +31,10 @@ namespace YouTubeVideoPlayer.Playlists
         /// <param name="playlistsChanged">Called whenever the load state of a playlist changes.</param>
         /// <param name="isListed">Whether a playlist is still in the list (it may be removed while it downloads).</param>
         public PlaylistLoader(
+            ILog log,
             IYouTubeService youtube, IPlaylistCache cache, TimeProvider time, Action playlistsChanged, Func<PlaylistInfo, bool> isListed)
         {
+            _log = log;
             _youtube = youtube;
             _cache = cache;
             _time = time;
@@ -49,7 +52,7 @@ namespace YouTubeVideoPlayer.Playlists
             }
             catch (Exception ex)
             {
-                Logger.Log($"Loading playlist '{playlist.Title}' failed.", ex);
+                _log.Log($"Loading playlist '{playlist.Title}' failed.", ex);
                 return false;
             }
         }
@@ -123,7 +126,7 @@ namespace YouTubeVideoPlayer.Playlists
 
                 if (data == null)
                 {
-                    Logger.Log($"Downloading video IDs of playlist '{playlist.Title}' ({playlist.Key})...");
+                    _log.Log($"Downloading video IDs of playlist '{playlist.Title}' ({playlist.Key})...");
                     data = await Task.Run(() => DownloadAsync(playlist.Key, playlist.Title));
 
                     // YouTube sometimes answers with nothing at all (a consent or region page, a playlist that was made
@@ -139,7 +142,7 @@ namespace YouTubeVideoPlayer.Playlists
                     if (data.VideoIds.Count > 0 && _isListed(playlist))
                         await TryWriteCacheAsync(data);
 
-                    Logger.Log($"Downloaded {data.VideoIds.Count} video IDs of playlist '{playlist.Title}'.");
+                    _log.Log($"Downloaded {data.VideoIds.Count} video IDs of playlist '{playlist.Title}'.");
                 }
 
                 playlist.VideoIds = data.VideoIds;
@@ -171,7 +174,7 @@ namespace YouTubeVideoPlayer.Playlists
             }
             catch (Exception ex)
             {
-                Logger.Log($"Could not cache the video IDs of playlist '{data.Title}'. They are downloaded again next time.", ex);
+                _log.Log($"Could not cache the video IDs of playlist '{data.Title}'. They are downloaded again next time.", ex);
             }
         }
 

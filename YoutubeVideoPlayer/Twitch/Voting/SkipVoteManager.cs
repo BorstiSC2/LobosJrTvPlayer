@@ -46,6 +46,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         private const string SendFailedLog = "Sending a vote message to the chat failed.";
 
+        private readonly ILog _log;
         private readonly IChatChannel _chat;
         private readonly IVideoRequests _playback;
         private readonly VoteOptionFinder _options;
@@ -58,6 +59,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         /// <param name="random">Source for random tie-breaks; a new <see cref="Random"/> by default.</param>
         public SkipVoteManager(
+            ILog log,
             IChatChannel chat,
             IVideoRequests playback,
             IVideoSource videos,
@@ -67,9 +69,10 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             TimeProvider? timeProvider = null,
             Random? random = null)
         {
+            _log = log;
             _chat = chat;
             _playback = playback;
-            _options = new VoteOptionFinder(videos, youtube, optionCount);
+            _options = new VoteOptionFinder(log, videos, youtube, optionCount);
             _duration = duration;
             _time = timeProvider ?? TimeProvider.System;
             _random = random ?? new Random();
@@ -181,7 +184,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             var session = new VoteSession(duration, afterCurrent, _playback.Current) { FailedWinner = revote };
             _session = session;
             OnDisplayChanged(); // "being prepared"
-            Logger.Log($"Skip vote started by {startedBy}{(afterCurrent ? " (for the video after the current one)" : string.Empty)}.");
+            _log.Log($"Skip vote started by {startedBy}{(afterCurrent ? " (for the video after the current one)" : string.Empty)}.");
 
             // At once, not after the option lookup: a short video may end while the options are being looked up.
             if (afterCurrent && holdNextVideo)
@@ -198,7 +201,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             }
             catch (Exception ex)
             {
-                Logger.Log("Preparing the skip vote failed.", ex);
+                _log.Log("Preparing the skip vote failed.", ex);
                 EndSession(session);
                 return "The vote could not be started.";
             }
@@ -232,7 +235,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             OnDisplayChanged();
 
             VoteCountdown.GuardAsync(() => RunVoteAsync(session), () => EndSession(session))
-                .FireAndForget("The skip vote failed.");
+                .FireAndForget(_log, "The skip vote failed.");
             return null;
         }
 
@@ -244,7 +247,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 return "There is no vote running.";
 
             EndSession(session);
-            Logger.Log($"Skip vote cancelled by {cancelledBy.Login}.");
+            _log.Log($"Skip vote cancelled by {cancelledBy.Login}.");
             return $"The vote was cancelled by {cancelledBy.DisplayName}.";
         }
 
@@ -302,7 +305,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             {
                 EndSession(session);
                 var (winner, message) = DetermineWinner(session);
-                Logger.Log($"Skip vote finished: {message}");
+                _log.Log($"Skip vote finished: {message}");
 
                 // Before the hand-over: playback reports a failure of the winner while it is still being handed over.
                 _winner = new HandedOverWinner(winner.VideoId, winner.Title, (session.FailedWinner?.Revotes ?? -1) + 1);
@@ -338,7 +341,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             session.AfterCurrent ? "It plays after the current video." : "Playing it now.";
 
         /// <summary>A failing chat must not stop the vote or the playback of the winner.</summary>
-        private Task SendAsync(string message) => _chat.TrySendAsync(message, SendFailedLog);
+        private Task SendAsync(string message) => _chat.TrySendAsync(_log, message, SendFailedLog);
 
         private (VoteOption Winner, string Message) DetermineWinner(VoteSession session)
         {
@@ -414,31 +417,31 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             _winner = null;
             if (winner.Revotes >= MaxRevotes)
             {
-                Logger.Log($"The winner \"{winner.Title}\" could not be played either; no more revotes, the next video plays.");
+                _log.Log($"The winner \"{winner.Title}\" could not be played either; no more revotes, the next video plays.");
                 return;
             }
 
             if (_session != null)
             {
-                Logger.Log($"The winner \"{winner.Title}\" could not be played; another vote runs, so there is no revote.");
+                _log.Log($"The winner \"{winner.Title}\" could not be played; another vote runs, so there is no revote.");
                 return;
             }
 
             if (!_chat.IsConnected)
             {
-                Logger.Log($"The winner \"{winner.Title}\" could not be played; the chat is not connected, so there is no revote.");
+                _log.Log($"The winner \"{winner.Title}\" could not be played; the chat is not connected, so there is no revote.");
                 return;
             }
 
-            Logger.Log($"The winner \"{winner.Title}\" ({videoId}) could not be played; the chat votes again.");
-            RevoteAsync(winner).FireAndForget("The revote failed.");
+            _log.Log($"The winner \"{winner.Title}\" ({videoId}) could not be played; the chat votes again.");
+            RevoteAsync(winner).FireAndForget(_log, "The revote failed.");
         }
 
         private async Task RevoteAsync(HandedOverWinner failed)
         {
             var reply = await StartCoreAsync("a failed winner", afterCurrent: false, RevoteDuration, revote: failed);
             if (reply != null)
-                Logger.Log($"The revote did not start: {reply}");
+                _log.Log($"The revote did not start: {reply}");
         }
 
         public void Dispose()

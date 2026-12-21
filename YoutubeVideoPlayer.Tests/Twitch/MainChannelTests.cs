@@ -106,7 +106,7 @@ public class MainChannelWatcherTests
             Chat = TestSupport.Chat.Channel(out var sent);
             Sent = sent;
             Streams.GetStatusAsync("lobosjr", Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(Status));
-            Watcher = new MainChannelWatcher(Chat, Streams, "lobosjr", Time);
+            Watcher = new MainChannelWatcher(TestLog.Null, Chat, Streams, "lobosjr", Time);
         }
 
         public FakeTimeProvider Time { get; } = new();

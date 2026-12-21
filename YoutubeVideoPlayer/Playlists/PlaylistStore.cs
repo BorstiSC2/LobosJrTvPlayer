@@ -20,11 +20,13 @@ namespace YouTubeVideoPlayer.Playlists
     /// </summary>
     public sealed class PlaylistStore : IPlaylistStore
     {
+        private readonly ILog _log;
         private readonly string _path;
         private readonly string _defaultPath;
 
-        public PlaylistStore(string? baseDirectory = null)
+        public PlaylistStore(ILog log, string? baseDirectory = null)
         {
+            _log = log;
             var directory = baseDirectory ?? AppDomain.CurrentDomain.BaseDirectory;
             _path = Path.Combine(directory, "playlists.json");
             _defaultPath = Path.Combine(directory, "playlists.default.json");
@@ -47,9 +49,9 @@ namespace YouTubeVideoPlayer.Playlists
         /// A file that is damaged is renamed and treated as missing. A file that cannot be read right now
         /// (locked, no access) is not damaged: the exception is thrown, and the file is neither renamed nor replaced.
         /// </summary>
-        private static PlaylistLibrary? TryRead(string path)
+        private PlaylistLibrary? TryRead(string path)
         {
-            var library = JsonFile.ReadOrQuarantine<PlaylistLibrary>(path, "it will be recreated.");
+            var library = JsonFile.ReadOrQuarantine<PlaylistLibrary>(_log, path, "it will be recreated.");
             if (library != null)
             {
                 library.Playlists ??= new();

@@ -10,10 +10,10 @@ namespace YouTubeVideoPlayer.Playback
     internal static class PlayerProblemLog
     {
         /// <summary>Logs <paramref name="message"/> with the player's own recent warnings and errors.</summary>
-        public static void Log(IMediaPlayer player, string message)
+        public static void Log(ILog log, IMediaPlayer player, string message)
         {
             var recent = player.RecentLog();
-            Logger.Log(recent.Length == 0
+            log.Log(recent.Length == 0
                 ? message + Environment.NewLine + "The player logged no warnings or errors."
                 : message + Environment.NewLine + "The player's recent warnings and errors:" + Environment.NewLine
                     + string.Join(Environment.NewLine, recent));

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.Playback;
 using YouTubeVideoPlayer.Playlists;
 using YouTubeVideoPlayer.Twitch.Auth;
@@ -18,6 +19,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         /// The registered commands, read when the lists and the help run, so new commands appear there without changes.
         /// </param>
         public static IReadOnlyList<IChatCommand> Create(
+            ILog log,
             TwitchSettings.CommandCooldownSettings cooldowns,
             IPlaybackControl playback,
             IPlaylistManager playlists,
@@ -34,16 +36,16 @@ namespace YouTubeVideoPlayer.Twitch.Commands
             return new IChatCommand[]
             {
                 new CurrentCommand(playback, Cooldown(cooldowns.Current), showNowPlaying),
-                new ForceSkipCommand(playback, Cooldown(cooldowns.PlaybackControl)),
+                new ForceSkipCommand(log, playback, Cooldown(cooldowns.PlaybackControl)),
                 new ReloadCommand(playback, Cooldown(cooldowns.PlaybackControl)),
-                new PlayCommand(playback, Cooldown(cooldowns.PlaybackControl)),
+                new PlayCommand(log, playback, Cooldown(cooldowns.PlaybackControl)),
                 new PauseCommand(playback, Cooldown(cooldowns.PlaybackControl)),
                 new ShuffleStatusCommand(playlists, Cooldown(cooldowns.ShuffleStatus)),
-                new ToggleShuffleCommand(playlists, Cooldown(cooldowns.ToggleShuffle)),
+                new ToggleShuffleCommand(log, playlists, Cooldown(cooldowns.ToggleShuffle)),
                 new PlaylistCommand(playlists, Cooldown(cooldowns.Playlist)),
-                new SkipPlaylistCommand(playlists, Cooldown(cooldowns.PlaybackControl)),
+                new SkipPlaylistCommand(log, playlists, Cooldown(cooldowns.PlaybackControl)),
                 new PlaylistShuffleStatusCommand(playlists, Cooldown(cooldowns.PlaylistShuffleStatus)),
-                new TogglePlaylistShuffleCommand(playlists, Cooldown(cooldowns.TogglePlaylistShuffle)),
+                new TogglePlaylistShuffleCommand(log, playlists, Cooldown(cooldowns.TogglePlaylistShuffle)),
                 new AutoVoteStatusCommand(autoVote, Cooldown(cooldowns.AutoVoteStatus)),
                 new ToggleAutoVoteCommand(autoVote, Cooldown(cooldowns.ToggleAutoVote)),
                 new TokenCommand(tokens, Cooldown(cooldowns.Token)),

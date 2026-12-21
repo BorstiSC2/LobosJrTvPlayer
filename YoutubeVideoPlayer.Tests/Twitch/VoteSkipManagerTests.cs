@@ -28,8 +28,8 @@ public class VoteSkipManagerTests
             YouTube.GetVideoAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => Task.FromResult(new YouTubeVideoDetails("Title " + call.ArgAt<string>(0), null)));
 
-            Votes = new SkipVoteManager(Chat, Playback, Videos, YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time, new Random(1));
-            VoteSkip = new VoteSkipManager(Chat, Playback, Votes, () => Average, Duration, Cooldown, 75, Time);
+            Votes = new SkipVoteManager(TestLog.Null, Chat, Playback, Videos, YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time, new Random(1));
+            VoteSkip = new VoteSkipManager(TestLog.Null, Chat, Playback, Votes, () => Average, Duration, Cooldown, 75, Time);
         }
 
         public FakeTimeProvider Time { get; } = new();
@@ -52,7 +52,7 @@ public class VoteSkipManagerTests
         public void UseNextVideoVoteDuration(TimeSpan duration)
         {
             VoteSkip.Dispose();
-            VoteSkip = new VoteSkipManager(Chat, Playback, Votes, () => Average, Duration, Cooldown, 75, Time)
+            VoteSkip = new VoteSkipManager(TestLog.Null, Chat, Playback, Votes, () => Average, Duration, Cooldown, 75, Time)
             {
                 NextVideoVoteDuration = duration
             };

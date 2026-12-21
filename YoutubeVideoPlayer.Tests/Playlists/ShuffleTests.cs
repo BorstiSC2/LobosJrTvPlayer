@@ -33,7 +33,7 @@ public class ShuffleTests
             Path.Combine(setup.Folder, "playlists.json"),
             $"{{ \"SelectedPlaylistUrl\": \"{Url(IdA)}\", \"Playlists\": [ {{ \"Title\": \"A\", \"Url\": \"{Url(IdA)}\" }} ] }}");
         setup.WithCache(IdA, "a1", "a2");
-        var manager = new PlaylistManager(setup.YouTube, setup.Store, setup.Cache);
+        var manager = new PlaylistManager(TestLog.Null, setup.YouTube, setup.Store, setup.Cache);
 
         await manager.InitializeAsync();
 
@@ -56,7 +56,7 @@ public class ShuffleTests
         Assert.False(saved[0].Shuffle);
         Assert.True(saved[1].Shuffle); // only the changed playlist
 
-        var restarted = new PlaylistManager(setup.YouTube, setup.Store, setup.Cache);
+        var restarted = new PlaylistManager(TestLog.Null, setup.YouTube, setup.Store, setup.Cache);
         await restarted.InitializeAsync();
         Assert.False(restarted.IsShuffled);
         Assert.False(restarted.Playlists[0].Shuffle);
@@ -299,7 +299,7 @@ public class ShuffleTests
             .Returns(call => PlaybackSetup.Resolved(call.ArgAt<string>(0)));
         var time = new FakeTimeProvider();
         var player = Substitute.For<IMediaPlayer>();
-        using var playback = new PlaybackManager(setup.YouTube, playlists, player, time);
+        using var playback = new PlaybackManager(TestLog.Null, setup.YouTube, playlists, player, time);
 
         async Task FinishAsync(Task operation)
         {
@@ -335,7 +335,7 @@ public class ShuffleTests
             .Returns(call => PlaybackSetup.Resolved(call.ArgAt<string>(0)));
         var time = new FakeTimeProvider();
         var player = Substitute.For<IMediaPlayer>();
-        using var playback = new PlaybackManager(setup.YouTube, playlists, player, time);
+        using var playback = new PlaybackManager(TestLog.Null, setup.YouTube, playlists, player, time);
 
         var first = playback.PlayNextAsync();
         await Async.SettleAsync();
@@ -357,7 +357,7 @@ public class ShuffleTests
         playback.Current.Returns(current == null ? null : new NowPlaying(current, "Current", null));
         setup.YouTube.GetVideoAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => new YouTubeVideoDetails("Title " + call.ArgAt<string>(0), null));
-        return (new SkipVoteManager(chat, playback, playlists, setup.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, time), sent);
+        return (new SkipVoteManager(TestLog.Null, chat, playback, playlists, setup.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, time), sent);
     }
 
     private static async Task PostAllOptionsAsync(FakeTimeProvider time)

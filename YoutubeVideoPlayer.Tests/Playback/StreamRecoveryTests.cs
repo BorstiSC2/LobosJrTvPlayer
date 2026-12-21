@@ -198,7 +198,7 @@ public class StreamRecoveryTests
                 await setup.AdvanceAsync(PlaybackManager.FailSafeInterval);
             Assert.True(setup.Manager.IsResuming);
 
-            setup.Manager.SkipAsync().FireAndForget("test");
+            setup.Manager.SkipAsync().FireAndForget(TestLog.Null, "test");
             Assert.False(setup.Manager.IsResuming); // at once, not only when the next video is there
         }
 
@@ -246,14 +246,13 @@ public class StreamRecoveryTests
 }
 
 /// <summary>What the log says when a stream breaks off: the reason, the position and the player's own messages.</summary>
-[Collection(LoggerCollection.Name)]
 public class StreamRecoveryLogTests
 {
     [Fact]
     public void AnEarlyEnd_IsLoggedWithPositionLengthAndThePlayersMessages() => UiContext.Run(async () =>
     {
-        using var log = new RedirectedLog();
-        using var setup = new PlaybackSetup().Queue("v1", "v2");
+        var log = new RecordingLog();
+        using var setup = new PlaybackSetup(log).Queue("v1", "v2");
         await setup.RunAsync(setup.Manager.PlayNextAsync);
         setup.Player.IsPlaying.Returns(true);
         setup.Player.TimeMs.Returns(61_000L);
@@ -271,8 +270,8 @@ public class StreamRecoveryLogTests
     [Fact]
     public void TheRealEnd_IsLoggedToo() => UiContext.Run(async () =>
     {
-        using var log = new RedirectedLog();
-        using var setup = new PlaybackSetup().Queue("v1", "v2");
+        var log = new RecordingLog();
+        using var setup = new PlaybackSetup(log).Queue("v1", "v2");
         await setup.RunAsync(setup.Manager.PlayNextAsync);
         setup.Player.IsPlaying.Returns(true);
         setup.Player.TimeMs.Returns(179_000L);
@@ -286,8 +285,8 @@ public class StreamRecoveryLogTests
     [Fact]
     public void AFrozenVideo_IsLoggedWithThePlayersMessages() => UiContext.Run(async () =>
     {
-        using var log = new RedirectedLog();
-        using var setup = new PlaybackSetup().Queue("v1", "v2");
+        var log = new RecordingLog();
+        using var setup = new PlaybackSetup(log).Queue("v1", "v2");
         await setup.RunAsync(setup.Manager.PlayNextAsync);
         setup.Player.IsPlaying.Returns(true);
         setup.Player.TimeMs.Returns(90_000L);
@@ -363,7 +362,7 @@ public class ReloadTests
     public void WhileAVideoIsBeingLoaded_ItIsBusy() => UiContext.Run(async () =>
     {
         using var setup = await PlayingAsync();
-        setup.Manager.SkipAsync().FireAndForget("test"); // waits for the next video
+        setup.Manager.SkipAsync().FireAndForget(TestLog.Null, "test"); // waits for the next video
         await Async.SettleAsync();
 
         Assert.Equal(ReloadResult.Busy, setup.Manager.Reload());

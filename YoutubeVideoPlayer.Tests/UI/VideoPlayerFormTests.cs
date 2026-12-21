@@ -30,7 +30,7 @@ public class VideoPlayerFormTests
             TwitchChatService? twitch, TwitchTokenManager? tokens, string botName, AutoVoteManager? autoVote = null,
             IReadOnlyList<IVoteDisplay>? voteDisplays = null, NowPlayingSchedule? nowPlaying = null, AvatarSet? avatars = null,
             Func<string?, Form>? youtubeSignIn = null)
-            : base(playback, playlists, coordinator, null, twitch, tokens, botName, autoVote, voteDisplays, nowPlaying, avatars, youtubeSignIn)
+            : base(TestLog.Null, playback, playlists, coordinator, null, twitch, tokens, botName, autoVote, voteDisplays, nowPlaying, avatars, youtubeSignIn)
         {
         }
 
@@ -47,23 +47,23 @@ public class VideoPlayerFormTests
             Playlists.YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => PlaybackSetup.Resolved(call.ArgAt<string>(0)));
             PlaylistManager = Playlists.Create();
-            Playback = new PlaybackManager(Playlists.YouTube, PlaylistManager, Player, Time);
+            Playback = new PlaybackManager(TestLog.Null, Playlists.YouTube, PlaylistManager, Player, Time);
             if (twitchClient != null)
             {
-                Twitch = new TwitchChatService(
+                Twitch = new TwitchChatService(TestLog.Null, 
                     twitchSettings ?? new TwitchSettings { VodChannel = "lobosjr", SignIn = { BotLogin = "lobosbot", OAuthToken = "oauth:x" } },
                     tokens, twitchClient);
             }
 
             if (Twitch != null)
             {
-                Votes = new SkipVoteManager(Twitch, Playback, PlaylistManager, Playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time);
-                VoteSkip = new VoteSkipManager(
+                Votes = new SkipVoteManager(TestLog.Null, Twitch, Playback, PlaylistManager, Playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time);
+                VoteSkip = new VoteSkipManager(TestLog.Null, 
                     Twitch, Playback, Votes, () => 1, TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(30), 75, Time);
-                AutoVote = new AutoVoteManager(Twitch, Playback, Votes, Time, isOtherVoteRunning: () => VoteSkip.IsRunning);
+                AutoVote = new AutoVoteManager(TestLog.Null, Twitch, Playback, Votes, Time, isOtherVoteRunning: () => VoteSkip.IsRunning);
             }
 
-            Coordinator = new AppCoordinator(Playback, PlaylistManager, PlaylistManager, Twitch);
+            Coordinator = new AppCoordinator(TestLog.Null, Playback, PlaylistManager, PlaylistManager, Twitch);
             NowPlaying = new NowPlayingSchedule(Playback, Time);
             Form = new TestableForm(
                 Playback, PlaylistManager, Coordinator, Twitch, tokens, "lobosbot", AutoVote,
@@ -753,7 +753,7 @@ public class VideoPlayerFormTests
     [Fact]
     public void WithThePictures_TheOverlaysShowTheWolves_AndTheVolumeKeepsItsIcon() => UiContext.Run(async () =>
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder);
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder);
         using var app = VoteApp(avatars);
         await app.ShowAsync();
 
@@ -783,7 +783,7 @@ public class VideoPlayerFormTests
             File.Copy(file, Path.Combine(dir.Path, Path.GetFileName(file)));
         using (var ok = new Bitmap(64, 64))
             ok.Save(dir.File("ok.png"), System.Drawing.Imaging.ImageFormat.Png);
-        using var avatars = AvatarSet.Load(dir.Path);
+        using var avatars = AvatarSet.Load(TestLog.Null, dir.Path);
         Assert.NotNull(avatars.Ok);
 
         using var app = new App(avatars: avatars);
@@ -803,7 +803,7 @@ public class VideoPlayerFormTests
     [Fact]
     public void LoadingTheNextVideo_ShowsTheWaitingWolf() => UiContext.Run(async () =>
     {
-        using var avatars = AvatarSet.Load(AnimatedAvatarTests.Folder);
+        using var avatars = AvatarSet.Load(TestLog.Null, AnimatedAvatarTests.Folder);
         using var app = new App(avatars: avatars);
         await app.ShowAsync();
         Assert.StartsWith("Ready", app.TitleStrip.Title);
@@ -813,7 +813,7 @@ public class VideoPlayerFormTests
         var lookup = new TaskCompletionSource<ResolvedVideo>();
         app.Playlists.YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(lookup.Task);
 
-        app.Playback.SkipAsync().FireAndForget("test skip"); // the next video is looked up (and that takes a while)
+        app.Playback.SkipAsync().FireAndForget(TestLog.Null, "test skip"); // the next video is looked up (and that takes a while)
         await Async.SettleAsync();
         app.Time.Advance(PlaybackManager.DelayBeforeNextVideo); // not prepared in advance: the usual pause first
         await Async.WaitUntilAsync(() => app.TitleStrip.Title == "Loading next video...");
@@ -976,7 +976,7 @@ public class VideoPlayerFormTests
         void Record(object? sender, EventArgs e) => shown.Add(app.Ticker);
 
         app.Votes!.DisplayChanged += Record;
-        app.Votes.StartAsync("mod").FireAndForget("test vote");
+        app.Votes.StartAsync("mod").FireAndForget(TestLog.Null, "test vote");
         await Async.WaitUntilAsync(() => app.Votes.IsRunning);
         await Async.SettleAsync();
 
@@ -1000,10 +1000,10 @@ public class VideoPlayerFormTests
         await app.PressPlayAsync();
         var first = app.Playback.Current!;
 
-        app.Votes!.StartAfterCurrentAsync(TimeSpan.FromMinutes(2)).FireAndForget("test vote");
+        app.Votes!.StartAfterCurrentAsync(TimeSpan.FromMinutes(2)).FireAndForget(TestLog.Null, "test vote");
         await Async.WaitUntilAsync(() => app.Ticker?.EndsWith("!vote 1–3 for the video after this one") == true);
 
-        app.Playback.SkipAsync().FireAndForget("test skip");
+        app.Playback.SkipAsync().FireAndForget(TestLog.Null, "test skip");
         await Async.SettleAsync();
         app.Time.Advance(PlaybackManager.DelayBeforeNextVideo); // in case the next video was not prepared
         await Async.WaitUntilAsync(() => !ReferenceEquals(app.Playback.Current, first) && app.Playback.Current != null);
@@ -1109,7 +1109,7 @@ public class VideoPlayerFormTests
         using var dir = new TempDirectory();
         var auth = Substitute.For<ITwitchAuthClient>();
         auth.StartDeviceFlowAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<DeviceCodeInfo>().Task);
-        using var tokens = new TwitchTokenManager(auth, new TwitchTokenStore(dir.Path));
+        using var tokens = new TwitchTokenManager(TestLog.Null, auth, new TwitchTokenStore(TestLog.Null, dir.Path));
         using var app = new App(Chat.Client(), tokens, new TwitchSettings { VodChannel = "lobosjr", SignIn = { ClientId = "cid" } });
 
         await app.Twitch!.StartAsync();

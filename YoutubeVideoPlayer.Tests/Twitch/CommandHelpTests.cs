@@ -31,7 +31,7 @@ public class CommandHelpTests
             Command("stay", false, "Your vote to keep watching.", hidden: true),
             new CommandHelpCommand(() => manager!.Commands, TimeSpan.Zero)
         };
-        manager = new ChatCommandManager(chat, commands, Array.Empty<string>());
+        manager = new ChatCommandManager(TestLog.Null, chat, commands, Array.Empty<string>());
         return manager;
     }
 

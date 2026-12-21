@@ -22,12 +22,14 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// <summary>How long one title may take; a video that takes longer is left out.</summary>
         public static readonly TimeSpan TitleLookupTimeout = TimeSpan.FromSeconds(10);
 
+        private readonly ILog _log;
         private readonly IVideoSource _videos;
         private readonly IYouTubeService _youtube;
         private readonly int _optionCount;
 
-        public VoteOptionFinder(IVideoSource videos, IYouTubeService youtube, int optionCount)
+        public VoteOptionFinder(ILog log, IVideoSource videos, IYouTubeService youtube, int optionCount)
         {
+            _log = log;
             _videos = videos;
             _youtube = youtube;
             _optionCount = optionCount;
@@ -75,7 +77,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                Logger.Log($"Skipping video '{videoId}' for the vote: {ex.Message}");
+                _log.Log($"Skipping video '{videoId}' for the vote: {ex.Message}");
                 return null;
             }
         }

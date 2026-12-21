@@ -97,7 +97,7 @@ public sealed class YouTubeSignInTests : IDisposable
                 return Task.FromResult(new YtDlpOutput(0, """{ "title": "t" }""", string.Empty));
             }
         };
-        using var service = new YtDlpService(runner, new[] { "--extra" }, cookiesFile: CookiesFile);
+        using var service = new YtDlpService(TestLog.Null, runner, new[] { "--extra" }, cookiesFile: CookiesFile);
 
         await service.GetVideoAsync("v", CancellationToken.None);
 
@@ -113,7 +113,7 @@ public sealed class YouTubeSignInTests : IDisposable
     public async Task WithoutASavedSignIn_RunsGetNoCookies_AndASignInMadeLaterIsUsedFromTheNextRunOn()
     {
         var runner = new FakeYtDlp().Prints("""{ "title": "t" }""");
-        using var service = new YtDlpService(runner, cookiesFile: CookiesFile);
+        using var service = new YtDlpService(TestLog.Null, runner, cookiesFile: CookiesFile);
 
         await service.GetVideoAsync("a", CancellationToken.None);
         YouTubeSignIn.SaveCookies(SignedIn, CookiesFile);
@@ -129,7 +129,7 @@ public sealed class YouTubeSignInTests : IDisposable
         YouTubeSignIn.SaveCookies(SignedIn, CookiesFile);
         File.WriteAllText(_folder.File("run-0123.cookies.txt"), "left behind");
 
-        YtDlpService.DeleteLeftoverCookieCopies(CookiesFile);
+        YtDlpService.DeleteLeftoverCookieCopies(TestLog.Null, CookiesFile);
 
         Assert.False(File.Exists(_folder.File("run-0123.cookies.txt")));
         Assert.True(File.Exists(CookiesFile));
@@ -149,7 +149,7 @@ public sealed class YouTubeSignInTests : IDisposable
             Fallback = false,
             YtDlp = new() { Path = "yt-dlp.exe", ExtraArguments = new() { option, value } }
         };
-        using var backends = YouTubeBackends.Create(settings, _folder.Path, pathVariable: string.Empty, createRunner: _ => runner, cookiesFile: CookiesFile);
+        using var backends = YouTubeBackends.Create(TestLog.Null, settings, _folder.Path, pathVariable: string.Empty, createRunner: _ => runner, cookiesFile: CookiesFile);
 
         await backends.Service.GetVideoAsync("v", CancellationToken.None);
 
@@ -165,7 +165,7 @@ public sealed class YouTubeSignInTests : IDisposable
         File.WriteAllText(_folder.File("yt-dlp.exe"), string.Empty);
         var runner = new FakeYtDlp().Prints("""{ "title": "t" }""");
         var settings = new AppSettings.YouTubeSettings { SelectedBackend = YouTubeBackend.YtDlp, Fallback = false };
-        using var backends = YouTubeBackends.Create(settings, _folder.Path, pathVariable: string.Empty, createRunner: _ => runner, cookiesFile: CookiesFile);
+        using var backends = YouTubeBackends.Create(TestLog.Null, settings, _folder.Path, pathVariable: string.Empty, createRunner: _ => runner, cookiesFile: CookiesFile);
 
         await backends.Service.GetVideoAsync("v", CancellationToken.None);
 
@@ -178,7 +178,7 @@ public sealed class YouTubeSignInTests : IDisposable
     public async Task WhenYouTubeAsksForASignIn_YtDlpSaysSo(int exitCode, string standardError, string reason)
     {
         var runner = new FakeYtDlp { Respond = (_, _) => Task.FromResult(new YtDlpOutput(exitCode, """{ "title": "t" }""", standardError)) };
-        using var service = new YtDlpService(runner, cookiesFile: CookiesFile);
+        using var service = new YtDlpService(TestLog.Null, runner, cookiesFile: CookiesFile);
         var reasons = new List<string>();
         service.SignInRequested += (_, r) => reasons.Add(r);
 
@@ -198,7 +198,7 @@ public sealed class YouTubeSignInTests : IDisposable
     public async Task OtherFailures_AskForNoSignIn()
     {
         var runner = new FakeYtDlp { Respond = (_, _) => Task.FromResult(new YtDlpOutput(1, string.Empty, "ERROR: [youtube] abc: Video unavailable")) };
-        using var service = new YtDlpService(runner, cookiesFile: CookiesFile);
+        using var service = new YtDlpService(TestLog.Null, runner, cookiesFile: CookiesFile);
         var asked = false;
         service.SignInRequested += (_, _) => asked = true;
 
@@ -213,7 +213,7 @@ public sealed class YouTubeSignInTests : IDisposable
         File.WriteAllText(_folder.File("yt-dlp.exe"), string.Empty);
         var runner = new FakeYtDlp { Respond = (_, _) => Task.FromResult(new YtDlpOutput(1, string.Empty, "ERROR: Sign in to confirm you're not a bot")) };
         var settings = new AppSettings.YouTubeSettings { SelectedBackend = YouTubeBackend.YtDlp, Fallback = false };
-        using var backends = YouTubeBackends.Create(settings, _folder.Path, pathVariable: string.Empty, createRunner: _ => runner, cookiesFile: CookiesFile);
+        using var backends = YouTubeBackends.Create(TestLog.Null, settings, _folder.Path, pathVariable: string.Empty, createRunner: _ => runner, cookiesFile: CookiesFile);
         var reasons = new List<string>();
         backends.SignInRequested += (_, r) => reasons.Add(r);
 
@@ -234,8 +234,8 @@ public sealed class YouTubeSignInTests : IDisposable
         };
         var withoutYtDlp = new AppSettings.YouTubeSettings { SelectedBackend = YouTubeBackend.YoutubeExplode, Fallback = false };
 
-        using var ownCookies = YouTubeBackends.Create(own, _folder.Path, pathVariable: string.Empty, createRunner: _ => new FakeYtDlp(), cookiesFile: CookiesFile);
-        using var explodeOnly = YouTubeBackends.Create(withoutYtDlp, _folder.Path, pathVariable: string.Empty, cookiesFile: CookiesFile);
+        using var ownCookies = YouTubeBackends.Create(TestLog.Null, own, _folder.Path, pathVariable: string.Empty, createRunner: _ => new FakeYtDlp(), cookiesFile: CookiesFile);
+        using var explodeOnly = YouTubeBackends.Create(TestLog.Null, withoutYtDlp, _folder.Path, pathVariable: string.Empty, cookiesFile: CookiesFile);
 
         Assert.False(ownCookies.OffersSignIn);
         Assert.False(explodeOnly.OffersSignIn);

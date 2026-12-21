@@ -35,9 +35,9 @@ public class AutoVoteManagerTests
             YouTube.GetVideoAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => TitleAsync(call.ArgAt<string>(0), call.ArgAt<CancellationToken>(1)));
 
-            Votes = new SkipVoteManager(
+            Votes = new SkipVoteManager(TestLog.Null, 
                 Chat, Playback, Videos, YouTube, voteDuration ?? TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time, new Random(1));
-            AutoVote = new AutoVoteManager(Chat, Playback, Votes, Time, leadTime, isOtherVoteRunning, autoVoteDuration);
+            AutoVote = new AutoVoteManager(TestLog.Null, Chat, Playback, Votes, Time, leadTime, isOtherVoteRunning, autoVoteDuration);
         }
 
         public FakeTimeProvider Time { get; } = new();
@@ -157,7 +157,7 @@ public class AutoVoteManagerTests
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new AutoVoteManager(
+            Assert.Throws<InvalidOperationException>(() => new AutoVoteManager(TestLog.Null, 
                 Substitute.For<IChatChannel>(), Substitute.For<IPlaybackControl>(), null!));
         }
         finally

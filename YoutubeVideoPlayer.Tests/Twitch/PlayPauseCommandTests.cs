@@ -20,7 +20,7 @@ public class PlayPauseCommandTests
     }
 
     private static Task<string?> PlayAsync(IPlaybackControl playback) =>
-        new PlayCommand(playback, TimeSpan.Zero).ExecuteAsync(Chat.Command("!play", user: "mod", moderator: true));
+        new PlayCommand(TestLog.Null, playback, TimeSpan.Zero).ExecuteAsync(Chat.Command("!play", user: "mod", moderator: true));
 
     private static Task<string?> PauseAsync(IPlaybackControl playback) =>
         new PauseCommand(playback, TimeSpan.Zero).ExecuteAsync(Chat.Command("!pause", user: "mod", moderator: true));
@@ -28,7 +28,7 @@ public class PlayPauseCommandTests
     [Fact]
     public void Metadata_BothAreForModeratorsOnly()
     {
-        var play = new PlayCommand(Playback(), TimeSpan.FromSeconds(3));
+        var play = new PlayCommand(TestLog.Null, Playback(), TimeSpan.FromSeconds(3));
         var pause = new PauseCommand(Playback(), TimeSpan.FromSeconds(3));
 
         Assert.Equal("play", play.Name);
@@ -133,7 +133,7 @@ public class PlayPauseCommandTests
     {
         var chat = Chat.Channel(out var sent);
         var playback = Playback();
-        using var commands = new ChatCommandManager(
+        using var commands = new ChatCommandManager(TestLog.Null, 
             chat, new IChatCommand[] { new PauseCommand(playback, TimeSpan.Zero) }, new[] { "helper" });
 
         chat.Say("!pause", user: "viewer");

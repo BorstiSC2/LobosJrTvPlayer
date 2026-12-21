@@ -24,11 +24,11 @@ public class AppCoordinatorTests
             playlists.YouTube.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => PlaybackSetup.Resolved(call.ArgAt<string>(0)));
             Playlists = playlists.Create();
-            Playback = new PlaybackManager(playlists.YouTube, Playlists, Player, Time);
+            Playback = new PlaybackManager(TestLog.Null, playlists.YouTube, Playlists, Player, Time);
             Twitch = twitchClient == null
                 ? null
-                : new TwitchChatService(new TwitchSettings { VodChannel = "lobosjr", SignIn = { BotLogin = "lobosbot", OAuthToken = "oauth:x" } }, null, twitchClient);
-            Coordinator = new AppCoordinator(Playback, Playlists, Playlists, Twitch);
+                : new TwitchChatService(TestLog.Null, new TwitchSettings { VodChannel = "lobosjr", SignIn = { BotLogin = "lobosbot", OAuthToken = "oauth:x" } }, null, twitchClient);
+            Coordinator = new AppCoordinator(TestLog.Null, Playback, Playlists, Playlists, Twitch);
             Coordinator.NoVideosAvailable += (_, _) => NoVideosReports++;
         }
 

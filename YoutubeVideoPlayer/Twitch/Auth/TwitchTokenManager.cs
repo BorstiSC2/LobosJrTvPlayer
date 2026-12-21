@@ -18,6 +18,7 @@ namespace YouTubeVideoPlayer.Twitch.Auth
         private static readonly TimeSpan MinimumRefreshDelay = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
 
+        private readonly ILog _log;
         private readonly ITwitchAuthClient _auth;
         private readonly TwitchTokenStore _store;
         private readonly TimeSpan _refreshMargin;
@@ -32,12 +33,14 @@ namespace YouTubeVideoPlayer.Twitch.Auth
         /// <param name="validateInterval">How often the token is validated (default 1 hour).</param>
         /// <param name="timeProvider">The clock to use; <see cref="TimeProvider.System"/> by default.</param>
         public TwitchTokenManager(
+            ILog log,
             ITwitchAuthClient auth,
             TwitchTokenStore store,
             TimeSpan? refreshMargin = null,
             TimeSpan? validateInterval = null,
             TimeProvider? timeProvider = null)
         {
+            _log = log;
             var context = SynchronizationContext.Current
                 ?? throw new InvalidOperationException("TwitchTokenManager must be created on the UI thread.");
 
@@ -48,9 +51,9 @@ namespace YouTubeVideoPlayer.Twitch.Auth
 
             // The refresh timer is always started with an explicit due time (see ScheduleTimers).
             _refreshTimer = new ContextTimer(context, TimeSpan.FromHours(1), periodic: false,
-                () => RefreshAsync().FireAndForget("Refreshing the Twitch token failed."), _time);
+                () => RefreshAsync().FireAndForget(_log, "Refreshing the Twitch token failed."), _time);
             _validateTimer = new ContextTimer(context, validateInterval ?? TimeSpan.FromHours(1), periodic: true,
-                () => ValidateAsync().FireAndForget("Validating the Twitch token failed."), _time);
+                () => ValidateAsync().FireAndForget(_log, "Validating the Twitch token failed."), _time);
         }
 
         private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
@@ -76,7 +79,7 @@ namespace YouTubeVideoPlayer.Twitch.Auth
             Current = _store.Load();
             if (Current == null)
             {
-                Logger.Log("No Twitch sign-in stored; the bot needs to be connected once.");
+                _log.Log("No Twitch sign-in stored; the bot needs to be connected once.");
                 return null;
             }
 
@@ -156,7 +159,7 @@ namespace YouTubeVideoPlayer.Twitch.Auth
                 Scopes = response.Scopes
             };
 
-            Logger.Log($"Twitch sign-in completed as '{token.Login}'.");
+            _log.Log($"Twitch sign-in completed as '{token.Login}'.");
             Adopt(token, save: true);
             return token;
         }
@@ -181,12 +184,12 @@ namespace YouTubeVideoPlayer.Twitch.Auth
                         return true;
                     }
 
-                    Logger.Log("The stored Twitch token is no longer valid; refreshing it.");
+                    _log.Log("The stored Twitch token is no longer valid; refreshing it.");
                 }
                 catch (Exception ex)
                 {
                     // Offline or Twitch unreachable: keep using the token, it has not expired yet.
-                    Logger.Log("Could not validate the Twitch token; using it anyway.", ex);
+                    _log.Log("Could not validate the Twitch token; using it anyway.", ex);
                     ScheduleTimers();
                     return true;
                 }
@@ -210,7 +213,7 @@ namespace YouTubeVideoPlayer.Twitch.Auth
                 && stored.RefreshToken != Current?.RefreshToken
                 && stored.ExpiresAtUtc - UtcNow > _refreshMargin)
             {
-                Logger.Log("Using the Twitch token that was refreshed by another instance.");
+                _log.Log("Using the Twitch token that was refreshed by another instance.");
                 Adopt(stored, save: false);
                 return true;
             }
@@ -233,19 +236,19 @@ namespace YouTubeVideoPlayer.Twitch.Auth
                     Scopes = response.Scopes.Count > 0 ? response.Scopes : basis.Scopes
                 };
 
-                Logger.Log($"Twitch token refreshed; valid until {token.ExpiresAtUtc.ToLocalTime():g}.");
+                _log.Log($"Twitch token refreshed; valid until {token.ExpiresAtUtc.ToLocalTime():g}.");
                 Adopt(token, save: true);
                 return true;
             }
             catch (TwitchAuthRejectedException ex)
             {
-                Logger.Log("Twitch rejected the refresh token; a new sign-in is needed.", ex);
+                _log.Log("Twitch rejected the refresh token; a new sign-in is needed.", ex);
                 RequireSignIn();
                 return false;
             }
             catch (Exception ex)
             {
-                Logger.Log($"Refreshing the Twitch token failed; retrying in {RetryDelay.TotalMinutes:0} minute(s).", ex);
+                _log.Log($"Refreshing the Twitch token failed; retrying in {RetryDelay.TotalMinutes:0} minute(s).", ex);
                 if (!_disposed)
                     _refreshTimer.Start(RetryDelay);
 
@@ -266,13 +269,13 @@ namespace YouTubeVideoPlayer.Twitch.Auth
             }
             catch (Exception ex)
             {
-                Logger.Log("Hourly Twitch token validation could not reach Twitch.", ex);
+                _log.Log("Hourly Twitch token validation could not reach Twitch.", ex);
                 return;
             }
 
             if (validation == null && ReferenceEquals(token, Current))
             {
-                Logger.Log("Hourly validation: the Twitch token is no longer valid; refreshing it.");
+                _log.Log("Hourly validation: the Twitch token is no longer valid; refreshing it.");
                 await RefreshAsync();
             }
         }
@@ -293,7 +296,7 @@ namespace YouTubeVideoPlayer.Twitch.Auth
                 catch (Exception ex)
                 {
                     _currentNotSaved = true;
-                    Logger.Log($"Saving {TwitchTokenStore.FileName} failed; using the new Twitch token from memory only. It will be lost when the app closes.", ex);
+                    _log.Log($"Saving {TwitchTokenStore.FileName} failed; using the new Twitch token from memory only. It will be lost when the app closes.", ex);
                 }
             }
             else

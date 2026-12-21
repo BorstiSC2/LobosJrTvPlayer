@@ -14,7 +14,7 @@ public class PlaybackHoldControllerTests
 
     public PlaybackHoldControllerTests()
     {
-        _holds = new PlaybackHoldController(_time);
+        _holds = new PlaybackHoldController(TestLog.Null, _time);
         _holds.WaitingChanged += (_, __) => _waitingChanges++;
         _holds.Released += (_, __) => _releases++;
     }

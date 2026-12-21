@@ -34,7 +34,7 @@ public class PlaylistCommandTests
         IChatCommand[] commands =
         {
             new PlaylistCommand(Playlist(true), TimeSpan.FromSeconds(5)),
-            new SkipPlaylistCommand(Switch("Beta"), TimeSpan.FromSeconds(3))
+            new SkipPlaylistCommand(TestLog.Null, Switch("Beta"), TimeSpan.FromSeconds(3))
         };
 
         Assert.Equal(new[] { "playlist", "skipplaylist" }, commands.Select(c => c.Name));
@@ -67,7 +67,7 @@ public class PlaylistCommandTests
     {
         var playlistSwitch = Switch("Beta");
 
-        var reply = await new SkipPlaylistCommand(playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
+        var reply = await new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
 
         await playlistSwitch.Received(1).SwitchToNextPlaylistAsync();
         Assert.Null(reply); // "New Playlist has begun: Beta" follows when its first video starts
@@ -78,7 +78,7 @@ public class PlaylistCommandTests
     {
         var playlistSwitch = Switch(null);
 
-        var reply = await new SkipPlaylistCommand(playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
+        var reply = await new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
 
         await playlistSwitch.DidNotReceive().SwitchToNextPlaylistAsync();
         Assert.Equal("There is no other playlist to switch to.", reply);
@@ -90,7 +90,7 @@ public class PlaylistCommandTests
         var playlistSwitch = Switch("Beta");
         playlistSwitch.SwitchToNextPlaylistAsync().ThrowsAsync(new IOException("disk full"));
 
-        var reply = await new SkipPlaylistCommand(playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
+        var reply = await new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
 
         Assert.Equal("The playlist could not be changed.", reply);
     }
@@ -100,9 +100,9 @@ public class PlaylistCommandTests
     {
         var chat = Chat.Channel(out var sent);
         var playlistSwitch = Switch("Beta");
-        using var manager = new ChatCommandManager(
+        using var manager = new ChatCommandManager(TestLog.Null, 
             chat,
-            new IChatCommand[] { new PlaylistCommand(Playlist(false), TimeSpan.Zero), new SkipPlaylistCommand(playlistSwitch, TimeSpan.Zero) },
+            new IChatCommand[] { new PlaylistCommand(Playlist(false), TimeSpan.Zero), new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero) },
             new[] { "friend" },
             new FakeTimeProvider());
 
@@ -126,7 +126,7 @@ public class PlaylistCommandTests
         IChatCommand[] commands =
         {
             new PlaylistShuffleStatusCommand(Switch("Beta"), TimeSpan.FromSeconds(3)),
-            new TogglePlaylistShuffleCommand(Switch("Beta"), TimeSpan.FromSeconds(3))
+            new TogglePlaylistShuffleCommand(TestLog.Null, Switch("Beta"), TimeSpan.FromSeconds(3))
         };
 
         Assert.Equal(new[] { "playlistshufflestatus", "toggleplaylistshuffle" }, commands.Select(c => c.Name));
@@ -157,7 +157,7 @@ public class PlaylistCommandTests
         var playlistSwitch = Switch("Beta");
         playlistSwitch.ToggleRandomOrder().Returns(after);
 
-        var reply = await new TogglePlaylistShuffleCommand(playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
+        var reply = await new TogglePlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
 
         playlistSwitch.Received(1).ToggleRandomOrder();
         Assert.Equal(expected, reply);
@@ -169,7 +169,7 @@ public class PlaylistCommandTests
         var playlistSwitch = Switch("Beta");
         playlistSwitch.ToggleRandomOrder().Throws(new IOException("disk full"));
 
-        var reply = await new TogglePlaylistShuffleCommand(playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
+        var reply = await new TogglePlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
 
         Assert.Equal("The playlist order could not be changed.", reply);
     }
@@ -179,9 +179,9 @@ public class PlaylistCommandTests
     {
         var chat = Chat.Channel(out var sent);
         var playlistSwitch = Switch("Beta");
-        using var manager = new ChatCommandManager(
+        using var manager = new ChatCommandManager(TestLog.Null, 
             chat,
-            new IChatCommand[] { new PlaylistShuffleStatusCommand(playlistSwitch, TimeSpan.Zero), new TogglePlaylistShuffleCommand(playlistSwitch, TimeSpan.Zero) },
+            new IChatCommand[] { new PlaylistShuffleStatusCommand(playlistSwitch, TimeSpan.Zero), new TogglePlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero) },
             new[] { "friend" },
             new FakeTimeProvider());
 
@@ -205,7 +205,7 @@ public class PlaylistCommandTests
         var playlists = setup.Create();
         await playlists.InitializeAsync();
 
-        var reply = await new TogglePlaylistShuffleCommand(playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
+        var reply = await new TogglePlaylistShuffleCommand(TestLog.Null, playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
 
         Assert.Equal("Playlist shuffle is now ON: the next playlist is picked at random.", reply);
         Assert.True(playlists.RandomSwapOrder);
@@ -224,7 +224,7 @@ public class PlaylistCommandTests
         playlists.SetAutoSwap(true, TimeSpan.FromDays(7));
         time.Advance(TimeSpan.FromDays(2));
 
-        var reply = await new SkipPlaylistCommand(playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
+        var reply = await new SkipPlaylistCommand(TestLog.Null, playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
         var status = await new PlaylistCommand(playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlist"));
 
         Assert.Null(reply);

@@ -42,7 +42,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden(); // the selection needs a window handle
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden(); // the selection needs a window handle
 
         // Columns: random order (a check box, no text), videos, last updated, status (a symbol), playlist.
         var rows = List(dialog).Items.Cast<ListViewItem>().Select(i => i.SubItems.Cast<ListViewItem.ListViewSubItem>().Select(s => s.Text).ToArray()).ToList();
@@ -67,7 +67,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         Assert.True(List(dialog).CheckBoxes);
         // No separate check box for the order any more; outside the grid there are only the switches of the automatic swap.
@@ -81,7 +81,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         List(dialog).Items[2].Checked = false; // Beta
         await Async.SettleAsync();
@@ -108,7 +108,7 @@ public class PlaylistDialogTests
         setup.Library.Playlists[0].Shuffle = false;
         var (_, manager) = await LoadAsync(setup);
         using var __ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         Assert.False(List(dialog).Items[1].Checked); // Alpha plays in order
         Assert.True(List(dialog).Items[2].Checked);
@@ -124,7 +124,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         List(dialog).Items[0].Checked = false; // "All playlists" always plays in random order
         await Async.SettleAsync();
@@ -138,7 +138,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         var file = Path.Combine(setup.Folder, "playlists.json");
         File.SetAttributes(file, FileAttributes.ReadOnly); // can be read, cannot be replaced
         Ui.AnswerNextMessageBox(DialogResult.OK);
@@ -165,7 +165,7 @@ public class PlaylistDialogTests
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
         // A larger font stands in for a scaled display: the buttons used to keep their fixed 23 px height.
-        using var dialog = new PlaylistDialog(manager) { Font = new Font("Segoe UI", fontSize) };
+        using var dialog = new PlaylistDialog(TestLog.Null, manager) { Font = new Font("Segoe UI", fontSize) };
         dialog.ShowHidden();
         await Async.SettleAsync();
 
@@ -187,7 +187,7 @@ public class PlaylistDialogTests
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
         await manager.SelectAsync(null);
-        using var dialog = new PlaylistDialog(manager);
+        using var dialog = new PlaylistDialog(TestLog.Null, manager);
 
         Assert.Equal("▶ All playlists", List(dialog).Items[0].SubItems[4].Text);
         Assert.Equal("3", List(dialog).Items[0].SubItems[1].Text);
@@ -198,7 +198,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden(); // selection events need a window handle
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden(); // selection events need a window handle
 
         SelectRow(dialog, 0); // "All playlists"
         Assert.True(dialog.Button("Switch to playlist").Enabled);
@@ -221,7 +221,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         SelectRow(dialog, 2);
         dialog.Button("Switch to playlist").PerformClick();
@@ -236,7 +236,7 @@ public class PlaylistDialogTests
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
         setup.OnYouTube(IdB, "b1", "b2", "b3");
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         SelectRow(dialog, 2);
         dialog.Button("Update").PerformClick();
@@ -255,7 +255,7 @@ public class PlaylistDialogTests
         setup.YouTube.GetPlaylistVideoIdsAsync(IdA, Arg.Any<CancellationToken>()).Returns(firstDownload.Task);
         setup.OnYouTube(IdB, "b1");
         setup.OnYouTube(IdC, "c1");
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         string Symbol(int row) => List(dialog).Items[row].SubItems[3].Text;
 
         dialog.Button("Update all").PerformClick();
@@ -279,7 +279,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         Assert.True(List(dialog).MultiSelect);
 
         SelectRow(dialog, 1);
@@ -305,7 +305,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 2);
         List(dialog).Items[3].Selected = true;
         string? question = null;
@@ -326,7 +326,7 @@ public class PlaylistDialogTests
         using var _ = setup;
         setup.OnYouTube(IdA, "a1", "a2", "a3");
         setup.OnYouTube(IdB, "b1");
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         var downloadsOfC = setup.YouTube.ReceivedCalls().Count(c => c.GetArguments().Contains(IdC));
         SelectRow(dialog, 1);
         List(dialog).Items[2].Selected = true;
@@ -347,7 +347,7 @@ public class PlaylistDialogTests
         setup.OnYouTube(IdA, "a1", "a2", "a3");
         setup.OnYouTube(IdB, "b2"); // b1 is gone (an empty answer would not count: it fails, see the manager tests)
         setup.OnYouTube(IdC, "c1", "c2");
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         dialog.Button("Update all").PerformClick();
         await Async.WaitUntilAsync(() => Status(dialog).Text.StartsWith("Updated 3"));
@@ -362,7 +362,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 2);
         Ui.AnswerNextDialog<TextPromptDialog>(prompt =>
         {
@@ -383,7 +383,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 2);
         Ui.AnswerNextDialog<TextPromptDialog>(prompt => prompt.Button("Cancel").PerformClick());
 
@@ -397,7 +397,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 1);
         var okEnabled = true;
         Ui.AnswerNextDialog<TextPromptDialog>(prompt =>
@@ -419,7 +419,7 @@ public class PlaylistDialogTests
         using var _ = setup;
         setup.YouTube.GetPlaylistTitleAsync("PLdddddddddddddddddddddddddddddddd", Arg.Any<CancellationToken>()).Returns("Delta on YouTube");
         setup.OnYouTube("PLdddddddddddddddddddddddddddddddd", "d1");
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         Ui.AnswerNextDialog<AddPlaylistDialog>(add =>
         {
             add.All<TextBox>().First().Text = Url("PLdddddddddddddddddddddddddddddddd");
@@ -447,7 +447,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 2);
         var asked = false;
         Ui.AnswerNextDialog<TextPromptDialog>(prompt => { asked = true; prompt.Button("Cancel").PerformClick(); });
@@ -463,7 +463,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 2);
         string? question = null;
         Ui.AnswerNextMessageBox(DialogResult.Yes, text => question = text);
@@ -481,7 +481,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 2);
         Ui.AnswerNextMessageBox(DialogResult.No);
 
@@ -495,7 +495,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 0);
 
         PressKey(dialog, Keys.Enter);
@@ -507,7 +507,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 3); // the unreachable playlist
         string? message = null;
         Ui.AnswerNextMessageBox(DialogResult.OK, text => message = text);
@@ -529,7 +529,7 @@ public class PlaylistDialogTests
         using var _ = setup;
         setup.OnYouTube(IdA, "a1", "a2", "a3");
         setup.OnYouTube(IdB, "b1");
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         string? message = null;
         Ui.AnswerNextMessageBox(DialogResult.OK, text => message = text);
 
@@ -547,7 +547,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         Ui.AnswerNextDialog<AddPlaylistDialog>(add => add.Button("Cancel").PerformClick());
 
         dialog.Button("Add...").PerformClick();
@@ -562,7 +562,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SelectRow(dialog, 2);
         Ui.AnswerNextDialog<TextPromptDialog>(prompt => prompt.Button("OK").PerformClick());
 
@@ -580,7 +580,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        var dialog = new PlaylistDialog(manager).ShowHidden();
+        var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         manager.Rename(IdB, "Renamed elsewhere");
         Assert.Equal("    Renamed elsewhere", List(dialog).Items[2].SubItems[4].Text);
@@ -609,7 +609,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         Assert.True(ScreenBounds(SwapSwitch(dialog)).Top >= ScreenBounds(List(dialog)).Bottom);
         Assert.True(ScreenBounds(SwapSwitch(dialog)).Bottom <= ScreenBounds(Status(dialog)).Top);
@@ -626,7 +626,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(new PlaylistSetup().WithPlaylist(IdA, "Alpha", selected: true).WithCache(IdA, "a1"));
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         Assert.False(SwapSwitch(dialog).Enabled);
         Assert.False(Days(dialog).Enabled);
@@ -639,7 +639,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         SwapSwitch(dialog).Checked = true;
 
@@ -660,7 +660,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         SwapSwitch(dialog).Checked = true;
 
         Days(dialog).Value = 2;
@@ -676,7 +676,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         Days(dialog).Value = 0;
 
@@ -689,7 +689,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
 
         manager.SetAutoSwap(true, TimeSpan.FromDays(3) + TimeSpan.FromHours(12));
         Assert.True(SwapSwitch(dialog).Checked);
@@ -710,7 +710,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         var file = Path.Combine(setup.Folder, "playlists.json");
         File.SetAttributes(file, FileAttributes.ReadOnly);
         string? message = null;
@@ -736,7 +736,7 @@ public class PlaylistDialogTests
         var (setup, manager) = await LoadAsync(ThreePlaylists()
             .WithPlaylist(IdD, "Delta").WithCache(IdD, "d1")); // two playlists to pick from (the unreachable one is skipped)
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         Assert.True(ScreenBounds(RandomSwitch(dialog)).Top >= ScreenBounds(SwapSwitch(dialog)).Bottom);
         Assert.Equal("Pick the next playlist at random", RandomSwitch(dialog).Text);
         Assert.False(RandomSwitch(dialog).Checked);
@@ -760,7 +760,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         Assert.True(RandomSwitch(dialog).Enabled);
 
         manager.SetRandomSwapOrder(true); // e.g. !toggleplaylistshuffle in the chat
@@ -776,7 +776,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager).ShowHidden();
+        using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         var file = Path.Combine(setup.Folder, "playlists.json");
         File.SetAttributes(file, FileAttributes.ReadOnly);
         string? message = null;
@@ -802,7 +802,7 @@ public class PlaylistDialogTests
     {
         var (setup, manager) = await LoadAsync(ThreePlaylists());
         using var _ = setup;
-        using var dialog = new PlaylistDialog(manager) { Font = new Font("Segoe UI", fontSize) };
+        using var dialog = new PlaylistDialog(TestLog.Null, manager) { Font = new Font("Segoe UI", fontSize) };
         dialog.ShowHidden();
         await Async.SettleAsync();
 
@@ -829,7 +829,7 @@ public class AddPlaylistDialogTests
         setup.YouTube.GetPlaylistTitleAsync(IdC, Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException("This playlist is private."));
         var manager = setup.Create();
         await manager.InitializeAsync();
-        return (setup, manager, new AddPlaylistDialog(manager).ShowHidden());
+        return (setup, manager, new AddPlaylistDialog(TestLog.Null, manager).ShowHidden());
     }
 
     private static TextBox Link(Form dialog) => dialog.All<TextBox>().First();
@@ -941,7 +941,7 @@ public class TwitchLoginDialogTests
             Auth.PollDeviceTokenAsync("dev", Arg.Any<CancellationToken>()).Returns(
                 new DevicePollResult(DevicePollStatus.Success, new TokenResponse("acc", "ref", TimeSpan.FromHours(4), Array.Empty<string>())));
             Auth.ValidateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new TokenValidation(login, "1", TimeSpan.FromHours(4), Array.Empty<string>()));
-            Manager = new TwitchTokenManager(Auth, new TwitchTokenStore(_dir.Path), timeProvider: Time);
+            Manager = new TwitchTokenManager(TestLog.Null, Auth, new TwitchTokenStore(TestLog.Null, _dir.Path), timeProvider: Time);
         }
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 12, 0, 0, 0, TimeSpan.Zero));
@@ -965,7 +965,7 @@ public class TwitchLoginDialogTests
     public void ShowsTheCode_AndReportsTheSuccessfulSignIn() => UiContext.Run(async () =>
     {
         using var signIn = new SignIn("lobosbot");
-        using var dialog = new TwitchLoginDialog(signIn.Manager, "LobosBot").ShowHidden();
+        using var dialog = new TwitchLoginDialog(TestLog.Null, signIn.Manager, "LobosBot").ShowHidden();
 
         await Async.WaitUntilAsync(() => Code(dialog).Text == "WXYZ-9876");
         Assert.True(dialog.Button("Open activation page").Enabled);
@@ -985,7 +985,7 @@ public class TwitchLoginDialogTests
     public void WarnsWhenSignedInWithAnotherAccountThanTheBot() => UiContext.Run(async () =>
     {
         using var signIn = new SignIn("myownaccount");
-        using var dialog = new TwitchLoginDialog(signIn.Manager, "lobosbot").ShowHidden();
+        using var dialog = new TwitchLoginDialog(TestLog.Null, signIn.Manager, "lobosbot").ShowHidden();
         await Async.WaitUntilAsync(() => Code(dialog).Text == "WXYZ-9876");
 
         signIn.Time.Advance(TimeSpan.FromSeconds(1));
@@ -1001,7 +1001,7 @@ public class TwitchLoginDialogTests
     {
         using var signIn = new SignIn("lobosbot");
         signIn.Auth.PollDeviceTokenAsync("dev", Arg.Any<CancellationToken>()).Returns(new DevicePollResult(DevicePollStatus.Denied));
-        using var dialog = new TwitchLoginDialog(signIn.Manager, "").ShowHidden();
+        using var dialog = new TwitchLoginDialog(TestLog.Null, signIn.Manager, "").ShowHidden();
         await Async.WaitUntilAsync(() => Code(dialog).Text == "WXYZ-9876");
 
         signIn.Time.Advance(TimeSpan.FromSeconds(1));
@@ -1024,7 +1024,7 @@ public class TwitchLoginDialogTests
     public void CopyCode_PutsTheCodeOnTheClipboard() => UiContext.Run(async () =>
     {
         using var signIn = new SignIn("lobosbot");
-        using var dialog = new TwitchLoginDialog(signIn.Manager, "").ShowHidden();
+        using var dialog = new TwitchLoginDialog(TestLog.Null, signIn.Manager, "").ShowHidden();
         await Async.WaitUntilAsync(() => Code(dialog).Text == "WXYZ-9876");
         // Keep a copy of the user's clipboard and put it back afterwards, so running the tests does not disturb them.
         var saved = new DataObject();
@@ -1061,7 +1061,7 @@ public class TwitchLoginDialogTests
     {
         using var signIn = new SignIn("lobosbot");
         signIn.Auth.PollDeviceTokenAsync("dev", Arg.Any<CancellationToken>()).Returns(new DevicePollResult(DevicePollStatus.Pending));
-        var dialog = new TwitchLoginDialog(signIn.Manager, "").ShowHidden();
+        var dialog = new TwitchLoginDialog(TestLog.Null, signIn.Manager, "").ShowHidden();
         await Async.WaitUntilAsync(() => Code(dialog).Text == "WXYZ-9876");
 
         dialog.Close();
