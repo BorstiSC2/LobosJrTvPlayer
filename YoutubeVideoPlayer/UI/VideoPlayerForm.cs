@@ -17,6 +17,8 @@ namespace YouTubeVideoPlayer.UI
     /// <summary>
     /// The main window. Only builds the controls and overlays, shows what the managers report and
     /// forwards buttons and keys to them; the playback logic lives in <see cref="PlaybackManager"/>.
+    /// The control bar is its own control (<see cref="ControlBar"/>), and the rules for the bottom left of the video
+    /// (strip or card) are in <see cref="BottomLeftOverlay"/>.
     /// </summary>
     public partial class VideoPlayerForm : Form
     {
@@ -26,31 +28,25 @@ namespace YouTubeVideoPlayer.UI
         private readonly IPlaylistManager _playlists;
         private readonly IAppStartup _coordinator;
         private readonly MediaPlayer? _videoOutput;
-        private readonly ITwitchConnection? _twitch;
         private readonly IDeviceCodeSignIn? _twitchTokens;
         private readonly string _twitchBotName;
-        private readonly IAutoVoteControl? _autoVote;
         private readonly IReadOnlyList<IVoteDisplay> _voteDisplays;
         private readonly NowPlayingSchedule _nowPlaying;
         private readonly bool _ownsNowPlaying;
         private readonly AvatarSet _avatars;
 
         private readonly VideoView _videoView;
-        private readonly Panel _controlPanel;
+        private readonly ControlBar _controlBar;
         private readonly TitleStrip _titleStrip;
         private readonly NowPlayingCard _nowPlayingCard;
         private readonly OverlayPill _volumeLabel;
         private readonly OverlayPill _bufferingLabel;
         private readonly OverlayPill _waitingLabel;
         private readonly OverlayPill _resumeLabel;
-        private readonly Label _twitchStatusLabel;
-        private readonly TrackBar _volumeSlider;
-        private readonly Button _muteButton;
-        private readonly Button _playPauseButton;
-        private readonly CheckBox _autoVoteCheckBox;
-        private readonly ToolTip _toolTip = new();
         private readonly WindowModeController _windowModes;
         private readonly AspectRatioLock _aspectLock;
+        private readonly KeyboardShortcuts _shortcuts;
+        private readonly BottomLeftOverlay _bottomLeft = new();
 
         private readonly System.Windows.Forms.Timer _volumeDisplayTimer;
         private readonly System.Windows.Forms.Timer _bufferingAnimationTimer;
@@ -58,17 +54,7 @@ namespace YouTubeVideoPlayer.UI
         private readonly System.Windows.Forms.Timer _voteTickerTimer;
         private readonly System.Windows.Forms.Timer _nowPlayingTimer;
         private bool _showingWaiting;
-
-        // A vote runs (also one that still looks up its options and is not shown yet): it has the card's place.
-        private bool _voteRunning;
-
-        // What the strip at the bottom left should show. It is only handed to the strip once the card in the same place
-        // is gone, so the two never overlap (see ApplyStrip).
-        private string _statusText = string.Empty;
-        private AnimatedAvatar? _statusAvatar;
-        private TickerContent? _ticker;
         private bool _isBuffering;
-        private bool _updatingVolumeSlider;
         private bool _playlistDialogOpen;
 
         // The YouTube sign-in window for yt-dlp (prototype): opened with the button, or once by itself when YouTube asks.
@@ -103,7 +89,6 @@ namespace YouTubeVideoPlayer.UI
             Func<string?, Form>? youtubeSignIn = null)
         {
             _createYouTubeSignIn = youtubeSignIn;
-            _autoVote = autoVote;
             _avatars = avatars ?? AvatarSet.None;
             _ownsNowPlaying = nowPlaying == null;
             _nowPlaying = nowPlaying ?? new NowPlayingSchedule(playback);
@@ -112,7 +97,6 @@ namespace YouTubeVideoPlayer.UI
             _playlists = playlists;
             _coordinator = coordinator;
             _videoOutput = videoOutput;
-            _twitch = twitch;
             _twitchTokens = twitchTokens;
             _twitchBotName = twitchBotName;
 
@@ -175,64 +159,14 @@ namespace YouTubeVideoPlayer.UI
                 _resumeLabel.NextFrame();
             };
 
-            _controlPanel = new Panel { Dock = DockStyle.Bottom, Height = 40 };
-            Controls.Add(_controlPanel);
-
-            // Fill must be added first so it takes the space left between the left and right docked controls.
-            _twitchStatusLabel = new Label
-            {
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(10, 0, 0, 0),
-                ForeColor = SystemColors.GrayText
-            };
-            _controlPanel.Controls.Add(_twitchStatusLabel);
-            if (_twitchTokens != null)
-            {
-                // With app sign-in, the status doubles as the entry point to (re-)connect the bot.
-                _twitchStatusLabel.Cursor = Cursors.Hand;
-                _twitchStatusLabel.Click += (_, __) => ShowTwitchLoginDialog();
-            }
-
-            // Added before the buttons so it sits between the status text and the buttons.
-            _autoVoteCheckBox = new CheckBox
-            {
-                Text = "Autovote",
-                Dock = DockStyle.Right,
-                AutoSize = true,
-                Padding = new Padding(8, 0, 8, 0),
-                TextAlign = ContentAlignment.MiddleLeft,
-                Enabled = _autoVote != null
-            };
-            _autoVoteCheckBox.CheckedChanged += (_, __) =>
-            {
-                if (_autoVote != null)
-                    _autoVote.Enabled = _autoVoteCheckBox.Checked;
-            };
-            _toolTip.SetToolTip(
-                _autoVoteCheckBox,
-                _autoVote != null
-                    ? $"Starts a chat vote {VoteFormat.Duration(_autoVote.LeadTime)} before the video ends. The winner plays after the current video.\n" +
-                      "A video too short for a 2-minute vote is followed by a black screen until the vote is over."
-                    : "Needs the Twitch bot (see twitchsettings.json).");
-            _controlPanel.Controls.Add(_autoVoteCheckBox);
-
-            _playPauseButton = AddControlButton("Play", (_, __) => TogglePlayPause());
-            AddControlButton("Playlists", (_, __) => ShowPlaylistDialog());
-            AddControlButton("Next", (_, __) =>
-            {
-                Logger.Log("Next button: skipping the current video.");
-                _playback.SkipAsync().FireAndForget("Skipping via the Next button failed.");
-            });
-            AddControlButton("Fullscreen", (_, __) => _windowModes!.ToggleFullscreen());
-            AddControlButton("Borderless", (_, __) => _windowModes!.ToggleBorderless());
-            if (_createYouTubeSignIn != null)
-            {
-                var signIn = AddControlButton("YouTube sign-in", (_, __) => ShowYouTubeSignIn(reason: null));
-                signIn.Width = 120;
-                _toolTip.SetToolTip(signIn, "Signs yt-dlp in to YouTube with a Google account (a spare one is best),\n" +
-                                            "for when YouTube asks this connection to confirm it is not a bot.");
-            }
+            _controlBar = new ControlBar(
+                playback, twitch, autoVote, canSignInToTwitch: _twitchTokens != null, offersYouTubeSignIn: _createYouTubeSignIn != null);
+            _controlBar.PlaylistsRequested += (_, __) => ShowPlaylistDialog();
+            _controlBar.FullscreenRequested += (_, __) => _windowModes!.ToggleFullscreen();
+            _controlBar.BorderlessRequested += (_, __) => _windowModes!.ToggleBorderless();
+            _controlBar.YouTubeSignInRequested += (_, __) => ShowYouTubeSignIn(reason: null);
+            _controlBar.TwitchSignInRequested += (_, __) => ShowTwitchLoginDialog();
+            Controls.Add(_controlBar);
 
             Shown += (_, __) =>
             {
@@ -244,38 +178,10 @@ namespace YouTubeVideoPlayer.UI
                 }
             };
 
-            _muteButton = new Button
-            {
-                Text = "\U0001F50A",
-                Dock = DockStyle.Left,
-                Width = 40,
-                Height = 40,
-                Font = new Font(FontFamily.GenericSansSerif, 14)
-            };
-            _muteButton.Click += (_, __) => _playback.ToggleMute();
-            _controlPanel.Controls.Add(_muteButton);
-
-            _volumeSlider = new TrackBar
-            {
-                Dock = DockStyle.Left,
-                Width = 120,
-                Height = 40,
-                Minimum = 0,
-                Maximum = 100,
-                Value = _playback.Volume,
-                AutoSize = false
-            };
-            _volumeSlider.ValueChanged += (_, __) =>
-            {
-                if (!_updatingVolumeSlider)
-                    _playback.Volume = _volumeSlider.Value;
-            };
-            _controlPanel.Controls.Add(_volumeSlider);
-
-            _windowModes = new WindowModeController(this, _videoView, _controlPanel);
+            _windowModes = new WindowModeController(this, _videoView, _controlBar);
             _windowModes.ModeChanged += (_, __) => UpdateTitleLabelPosition();
             // The video area keeps 16:9 whatever the window is dragged to (the control bar is not part of it).
-            _aspectLock = new AspectRatioLock(this, _controlPanel, _windowModes);
+            _aspectLock = new AspectRatioLock(this, _controlBar, _windowModes);
             _videoView.DoubleClick += (_, __) => _windowModes.ToggleFullscreen();
 
             Resize += (_, __) =>
@@ -286,14 +192,17 @@ namespace YouTubeVideoPlayer.UI
                 CenterOverlay(_resumeLabel);
             };
             _videoView.Resize += (_, __) => UpdateTitleLabelPosition();
+            _shortcuts = new KeyboardShortcuts()
+                .On(_windowModes.ToggleFullscreen, Keys.F11)
+                .On(() => _windowModes.LeaveCurrentMode(), Keys.Escape)
+                .On(() => ChangeVolume(() => _playback.AdjustVolume(VolumeStep)), Keys.Oemplus, Keys.Add)
+                .On(() => ChangeVolume(() => _playback.AdjustVolume(-VolumeStep)), Keys.OemMinus, Keys.Subtract)
+                .On(() => ChangeVolume(_playback.ToggleMute), Keys.M);
             KeyDown += OnKeyDown;
             Load += OnLoad;
             FormClosing += OnFormClosing;
 
             SubscribeToManagers();
-            UpdateTwitchStatus();
-            UpdateMuteButtonAppearance();
-            UpdatePlayPauseButton();
         }
 
         private void SubscribeToManagers()
@@ -302,14 +211,7 @@ namespace YouTubeVideoPlayer.UI
             _playback.StateChanged += OnPlaybackStateChanged;
             _playback.NowPlayingChanged += OnNowPlayingChanged;
             _playback.BufferingChanged += OnBufferingChanged;
-            _playback.VolumeChanged += OnVolumeChanged;
             _coordinator.NoVideosAvailable += OnNoVideosAvailable;
-
-            if (_twitch != null)
-                _twitch.StateChanged += OnTwitchStateChanged;
-
-            if (_autoVote != null)
-                _autoVote.EnabledChanged += OnAutoVoteEnabledChanged;
 
             foreach (var votes in _voteDisplays)
                 votes.DisplayChanged += OnVoteDisplayChanged;
@@ -319,24 +221,14 @@ namespace YouTubeVideoPlayer.UI
             _titleStrip.VisibleChanged += OnTitleStripVisibleChanged;
         }
 
-        /// <summary>The Autovote was switched by a chat command: show it in the checkbox.</summary>
-        private void OnAutoVoteEnabledChanged(object? sender, EventArgs e)
-        {
-            if (_autoVote != null)
-                _autoVoteCheckBox.Checked = _autoVote.Enabled;
-        }
-
         private void UnsubscribeFromManagers()
         {
             _playback.LoadingStarted -= OnLoadingStarted;
             _playback.StateChanged -= OnPlaybackStateChanged;
             _playback.NowPlayingChanged -= OnNowPlayingChanged;
             _playback.BufferingChanged -= OnBufferingChanged;
-            _playback.VolumeChanged -= OnVolumeChanged;
             _coordinator.NoVideosAvailable -= OnNoVideosAvailable;
-
-            if (_autoVote != null)
-                _autoVote.EnabledChanged -= OnAutoVoteEnabledChanged;
+            _controlBar.Detach();
 
             foreach (var votes in _voteDisplays)
                 votes.DisplayChanged -= OnVoteDisplayChanged;
@@ -344,52 +236,9 @@ namespace YouTubeVideoPlayer.UI
             _nowPlaying.Changed -= OnNowPlayingScheduleChanged;
             _nowPlayingCard.VisibleChanged -= OnNowPlayingCardVisibleChanged;
             _titleStrip.VisibleChanged -= OnTitleStripVisibleChanged;
-
-            if (_twitch != null)
-                _twitch.StateChanged -= OnTwitchStateChanged;
         }
 
         #region Layout helpers
-
-        private Button AddControlButton(string text, EventHandler onClick)
-        {
-            var button = new Button { Text = text, Dock = DockStyle.Right, Width = 100, Height = 40 };
-            button.Click += onClick;
-            _controlPanel.Controls.Add(button);
-            return button;
-        }
-
-        /// <summary>Starts the prepared first video, pauses the playing video, or continues a paused one.</summary>
-        private void TogglePlayPause()
-        {
-            if (_playback.IsWaitingForHold)
-                return; // the next video starts when the vote is over (Next starts it now)
-
-            if (_playback.IsStandby)
-            {
-                Logger.Log("Play button: starting playback.");
-                _playback.PlayNextAsync().FireAndForget("Starting playback via the Play button failed.");
-            }
-            else if (_playback.IsPaused)
-                _playback.Resume();
-            else
-                _playback.Pause();
-        }
-
-        /// <summary>
-        /// "Play" while standing by or paused, "Pause" while a video plays. Disabled until there is something to
-        /// start or pause: the prepared first video, or a video that has been loaded. Also disabled while the next
-        /// video waits for a vote.
-        /// </summary>
-        private void UpdatePlayPauseButton()
-        {
-            _playPauseButton.Text = _playback.IsStandby || _playback.IsPaused || _playback.IsWaitingForHold || _playback.Current == null
-                ? "Play"
-                : "Pause";
-            _playPauseButton.Enabled = _playback.IsStandby
-                ? _playback.IsStandbyReady
-                : _playback.Current != null && !_playback.IsWaitingForHold;
-        }
 
         private void UpdateTitleLabelPosition()
         {
@@ -430,31 +279,26 @@ namespace YouTubeVideoPlayer.UI
 
         private void ShowTitle(string text, AnimatedAvatar? avatar = null)
         {
-            _statusText = string.IsNullOrWhiteSpace(text) ? string.Empty : text;
-            _statusAvatar = avatar;
+            _bottomLeft.SetStatus(text, avatar);
             UpdateTitleLabelPosition();
             UpdateNowPlayingCard();
             ApplyStrip();
         }
 
         /// <summary>
-        /// The bottom left shows one thing at a time. The strip (a status text or a vote ticker) only gets its content once
-        /// the card is completely gone: a status text makes the card close at once, a vote waits until the card's time is
-        /// up. Called again when the card has disappeared.
+        /// The bottom left shows one thing at a time (<see cref="BottomLeftOverlay"/>): the strip gets its content once the
+        /// card is completely gone. Called again when the card has disappeared.
         /// </summary>
         private void ApplyStrip()
         {
-            if (IsDisposed || Disposing)
+            if (IsDisposed || Disposing || !_bottomLeft.CanApplyStrip(_nowPlayingCard.Visible))
                 return;
 
-            if ((_ticker != null || _statusText.Length > 0) && _nowPlayingCard.Visible)
-                return;
-
-            _titleStrip.Title = _statusText;
-            _titleStrip.TitleAvatar = _statusAvatar;
-            _titleStrip.Ticker = _ticker;
-            if (_ticker != null)
-                _titleStrip.TickerAvatar = _avatars.ForVote(_ticker.Ending); // kept while the ticker fades out
+            _titleStrip.Title = _bottomLeft.StatusText;
+            _titleStrip.TitleAvatar = _bottomLeft.StatusAvatar;
+            _titleStrip.Ticker = _bottomLeft.Ticker;
+            if (_bottomLeft.Ticker is { } ticker)
+                _titleStrip.TickerAvatar = _avatars.ForVote(ticker.Ending); // kept while the ticker fades out
         }
 
         private void OnNowPlayingCardVisibleChanged(object? sender, EventArgs e)
@@ -472,23 +316,16 @@ namespace YouTubeVideoPlayer.UI
         private void OnNowPlayingScheduleChanged(object? sender, EventArgs e) => UpdateNowPlayingCard();
 
         /// <summary>
-        /// The card is up while it is due and a video is there to show. A status text takes its place at once. A vote that
-        /// starts while the card is up waits until the card's time is over (its ticker appears once the card is gone), and
-        /// no vote brings the card up (the schedule is <see cref="NowPlayingSchedule.Blocked"/> meanwhile). Otherwise the
-        /// card only appears once the strip in the same place is gone.
+        /// Brings the card up or takes it down, as <see cref="BottomLeftOverlay.ShouldShowCard"/> decides. No vote brings the
+        /// card up: the schedule is <see cref="NowPlayingSchedule.Blocked"/> meanwhile.
         /// </summary>
         private void UpdateNowPlayingCard()
         {
             if (IsDisposed || Disposing)
                 return;
 
-            bool show;
-            if (!_nowPlaying.IsShown || !_nowPlaying.CanShow || _statusText.Length > 0)
-                show = false;
-            else if (_voteRunning)
-                show = _nowPlayingCard.Showing;
-            else
-                show = _nowPlayingCard.Showing || !_titleStrip.Visible;
+            var show = _bottomLeft.ShouldShowCard(
+                _nowPlaying.IsShown, _nowPlaying.CanShow, _nowPlayingCard.Showing, _titleStrip.Visible);
             if (show)
             {
                 UpdateNowPlayingContent();
@@ -517,20 +354,13 @@ namespace YouTubeVideoPlayer.UI
         /// </summary>
         private void UpdateVoteTicker()
         {
-            var display = _voteDisplays.Select(v => v.Display).FirstOrDefault(d => d != null);
-            _voteRunning = display != null;
-            _nowPlaying.Blocked = _voteRunning;
-            if (display == null)
-                _ticker = null;
-            else if (VoteTicker.IsComplete(display))
-                _ticker = VoteTicker.From(display);
-            // Otherwise the vote is still looking up its options: it only shows once they are known. A ticker that is up
-            // (a won !voteskip that started this vote) stays until then, so the strip has no gap.
+            _bottomLeft.SetVotes(_voteDisplays.Select(v => v.Display));
+            _nowPlaying.Blocked = _bottomLeft.VoteRunning;
 
             UpdateNowPlayingCard();
             ApplyStrip();
 
-            if (display == null)
+            if (!_bottomLeft.VoteRunning)
                 _voteTickerTimer.Stop();
             else if (!_voteTickerTimer.Enabled)
                 _voteTickerTimer.Start();
@@ -544,7 +374,6 @@ namespace YouTubeVideoPlayer.UI
 
         private void OnPlaybackStateChanged(object? sender, EventArgs e)
         {
-            UpdatePlayPauseButton();
             UpdateWaitingDisplay();
             UpdateOverlayLabels();
             if (_playback.IsStandby)
@@ -600,7 +429,6 @@ namespace YouTubeVideoPlayer.UI
         {
             UpdateNowPlayingContent();
             ShowTitle(string.Empty);
-            UpdatePlayPauseButton();
         }
 
         private void OnBufferingChanged(object? sender, bool isBuffering)
@@ -659,41 +487,6 @@ namespace YouTubeVideoPlayer.UI
         }
 
 
-        private void OnVolumeChanged(object? sender, EventArgs e)
-        {
-            _updatingVolumeSlider = true;
-            try
-            {
-                _volumeSlider.Value = _playback.Volume;
-            }
-            finally
-            {
-                _updatingVolumeSlider = false;
-            }
-
-            UpdateMuteButtonAppearance();
-        }
-
-        private void UpdateMuteButtonAppearance()
-        {
-            if (_playback.IsMuted)
-            {
-                _muteButton.Text = "\U0001F507";
-                _volumeSlider.Enabled = false;
-            }
-            else
-            {
-                var volume = _playback.Volume;
-                if (volume == 0)
-                    _muteButton.Text = "\U0001F507";
-                else if (volume < 50)
-                    _muteButton.Text = "\U0001F509";
-                else
-                    _muteButton.Text = "\U0001F50A";
-                _volumeSlider.Enabled = true;
-            }
-        }
-
         private void ShowVolumeDisplay()
         {
             _volumeLabel.Icon = _playback.IsMuted ? OverlayStyle.MuteGlyph : OverlayStyle.VolumeGlyph;
@@ -716,34 +509,6 @@ namespace YouTubeVideoPlayer.UI
                 : "None of the playlists could be loaded. Check your internet connection or update the playlists.";
             MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             ShowPlaylistDialog();
-        }
-
-        private void OnTwitchStateChanged(object? sender, TwitchConnectionState state) => UpdateTwitchStatus();
-
-        private void UpdateTwitchStatus()
-        {
-            if (_twitch == null)
-            {
-                _twitchStatusLabel.Text = "Twitch: off";
-                return;
-            }
-
-            var signInHint = _twitch.UsesAppSignIn ? " – click here to sign in" : string.Empty;
-            _twitchStatusLabel.Text = _twitch.State switch
-            {
-                TwitchConnectionState.Connecting => $"Twitch: connecting to #{_twitch.VodChannel}...",
-                TwitchConnectionState.Connected => $"Twitch: connected to #{_twitch.VodChannel} as {_twitch.BotLogin}",
-                TwitchConnectionState.LoginFailed => _twitch.UsesAppSignIn
-                    ? "Twitch: login failed" + signInHint
-                    : "Twitch: login failed (check the token)",
-                TwitchConnectionState.SignInRequired => "Twitch: not signed in" + signInHint,
-                TwitchConnectionState.Disconnected => "Twitch: disconnected",
-                _ => "Twitch: off"
-            };
-
-            var needsSignIn = _twitch.UsesAppSignIn
-                && _twitch.State is TwitchConnectionState.SignInRequired or TwitchConnectionState.LoginFailed;
-            _twitchStatusLabel.ForeColor = needsSignIn ? Color.Firebrick : SystemColors.GrayText;
         }
 
         /// <summary>
@@ -851,31 +616,13 @@ namespace YouTubeVideoPlayer.UI
             _coordinator.StartAsync().FireAndForget("Starting the player failed.");
         }
 
-        private void OnKeyDown(object? sender, KeyEventArgs e)
+        private void OnKeyDown(object? sender, KeyEventArgs e) => _shortcuts.Handle(e.KeyCode);
+
+        /// <summary>Changes the volume from the keyboard and shows the new value at the top right for a moment.</summary>
+        private void ChangeVolume(Action change)
         {
-            switch (e.KeyCode)
-            {
-                case Keys.F11:
-                    _windowModes.ToggleFullscreen();
-                    break;
-                case Keys.Escape:
-                    _windowModes.LeaveCurrentMode();
-                    break;
-                case Keys.Oemplus:
-                case Keys.Add:
-                    _playback.AdjustVolume(VolumeStep);
-                    ShowVolumeDisplay();
-                    break;
-                case Keys.OemMinus:
-                case Keys.Subtract:
-                    _playback.AdjustVolume(-VolumeStep);
-                    ShowVolumeDisplay();
-                    break;
-                case Keys.M:
-                    _playback.ToggleMute();
-                    ShowVolumeDisplay();
-                    break;
-            }
+            change();
+            ShowVolumeDisplay();
         }
 
         private void OnFormClosing(object? sender, FormClosingEventArgs e)
@@ -888,7 +635,6 @@ namespace YouTubeVideoPlayer.UI
             _nowPlayingTimer.Dispose();
             if (_ownsNowPlaying)
                 _nowPlaying.Dispose();
-            _toolTip.Dispose();
             _videoView.MediaPlayer = null;
         }
 
