@@ -39,7 +39,57 @@ namespace YouTubeVideoPlayer.YouTube
     /// <summary>The streams to play: a video stream plus an optional separate audio stream.</summary>
     public sealed record SelectedStreams(string VideoUrl, string? AudioUrl);
 
-    /// <summary>Chooses which of the offered streams to play.</summary>
+    /// <summary>
+    /// What <see cref="StreamSelector"/> prefers. The rules stay the same (see <see cref="StreamSelector.Select"/>); the
+    /// limits and preferences are data, so another choice is a new policy instead of a change to the selector.
+    /// </summary>
+    /// <param name="MaxHeight">The tallest video that is played.</param>
+    /// <param name="CodecPreference">
+    /// Video codecs from the easiest to decode, each as the prefixes of its codec strings; codecs not listed come last.
+    /// </param>
+    /// <param name="PreferredAudioLanguages">
+    /// Audio languages that are preferred (also with a region, e.g. <c>en-US</c>); see <see cref="StreamSelector.BestAudio"/>.
+    /// </param>
+    /// <param name="AvoidHdr">HDR video is only used if there is nothing else (VLC 3 cannot tone-map it).</param>
+    public sealed record StreamSelectionPolicy(
+        int MaxHeight,
+        IReadOnlyList<IReadOnlyList<string>> CodecPreference,
+        IReadOnlyList<string> PreferredAudioLanguages,
+        bool AvoidHdr)
+    {
+        /// <summary>
+        /// Up to 1440p (4K and up are too heavy to decode), H.264 before VP9 before AV1, English audio, no HDR unless there
+        /// is nothing else.
+        /// </summary>
+        public static StreamSelectionPolicy Default { get; } = new(
+            StreamSelector.MaxHeight,
+            new IReadOnlyList<string>[] { new[] { "avc1" }, new[] { "vp9", "vp09" }, new[] { "av01" } },
+            new[] { "en", "eng" },
+            AvoidHdr: true);
+
+        /// <summary>0 = easiest to decode; streams without a codec or with one not in the list come after all listed ones.</summary>
+        public int CodecRank(string? codec)
+        {
+            if (codec != null)
+            {
+                for (var rank = 0; rank < CodecPreference.Count; rank++)
+                {
+                    if (CodecPreference[rank].Any(prefix => codec.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                        return rank;
+                }
+            }
+
+            return CodecPreference.Count;
+        }
+
+        /// <summary>Whether an audio track's language is one of <see cref="PreferredAudioLanguages"/>, with or without a region.</summary>
+        public bool IsPreferredLanguage(string? code) =>
+            code != null && PreferredAudioLanguages.Any(language =>
+                code.Equals(language, StringComparison.OrdinalIgnoreCase)
+                || code.StartsWith(language + "-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Chooses which of the offered streams to play, by a <see cref="StreamSelectionPolicy"/>.</summary>
     public static class StreamSelector
     {
         /// <summary>
@@ -62,13 +112,14 @@ namespace YouTubeVideoPlayer.YouTube
         /// Falls back to the highest-bitrate muxed stream if there is no video-only stream.
         /// </summary>
         /// <exception cref="InvalidOperationException">No playable stream is available.</exception>
-        public static SelectedStreams Select(IEnumerable<StreamCandidate> streams)
+        /// <param name="policy">What to prefer; <see cref="StreamSelectionPolicy.Default"/> if not given.</param>
+        public static SelectedStreams Select(IEnumerable<StreamCandidate> streams, StreamSelectionPolicy? policy = null)
         {
             var list = streams.ToList();
 
-            var video = BestVideo(list);
+            var video = BestVideo(list, policy);
             if (video != null)
-                return new SelectedStreams(video.Url, BestAudio(list)?.Url);
+                return new SelectedStreams(video.Url, BestAudio(list, policy)?.Url);
 
             var muxed = HighestBitrate(list.Where(s => s.Kind == StreamKind.Muxed))
                 ?? throw new InvalidOperationException("No muxed stream found");
@@ -77,9 +128,10 @@ namespace YouTubeVideoPlayer.YouTube
 
         /// <summary><see cref="Select"/>, and the choice written to the log (<see cref="LogSelection"/>).</summary>
         /// <param name="source">The backend that offered the streams, for the log.</param>
-        public static SelectedStreams SelectAndLog(ILog log, IReadOnlyCollection<StreamCandidate> streams, string videoIdOrUrl, string source)
+        public static SelectedStreams SelectAndLog(
+            ILog log, IReadOnlyCollection<StreamCandidate> streams, string videoIdOrUrl, string source, StreamSelectionPolicy? policy = null)
         {
-            var selected = Select(streams);
+            var selected = Select(streams, policy);
             LogSelection(log, streams, selected, videoIdOrUrl, source);
             return selected;
         }
@@ -108,13 +160,14 @@ namespace YouTubeVideoPlayer.YouTube
         /// </list>
         /// Within that group the highest bitrate wins.
         /// </summary>
-        public static StreamCandidate? BestAudio(IReadOnlyCollection<StreamCandidate> streams)
+        public static StreamCandidate? BestAudio(IReadOnlyCollection<StreamCandidate> streams, StreamSelectionPolicy? policy = null)
         {
+            policy ??= StreamSelectionPolicy.Default;
             var audio = streams.Where(s => s.Kind == StreamKind.AudioOnly).ToList();
             if (audio.Count == 0)
                 return null;
 
-            var pool = audio.Where(IsEnglish).ToList();
+            var pool = audio.Where(s => policy.IsPreferredLanguage(s.AudioLanguage)).ToList();
             if (pool.Count == 0)
                 pool = audio.Where(s => s.IsDefaultAudio == true).ToList();
             if (pool.Count == 0)
@@ -126,55 +179,28 @@ namespace YouTubeVideoPlayer.YouTube
                 .First();
         }
 
-        private static bool IsEnglish(StreamCandidate stream)
-        {
-            var code = stream.AudioLanguage;
-            return code != null
-                && (code.Equals("en", StringComparison.OrdinalIgnoreCase)
-                    || code.Equals("eng", StringComparison.OrdinalIgnoreCase)
-                    || code.StartsWith("en-", StringComparison.OrdinalIgnoreCase));
-        }
-
         /// <summary>The video-only stream <see cref="Select"/> would pick, or <c>null</c> if there is none.</summary>
-        public static StreamCandidate? BestVideo(IReadOnlyCollection<StreamCandidate> streams)
+        public static StreamCandidate? BestVideo(IReadOnlyCollection<StreamCandidate> streams, StreamSelectionPolicy? policy = null)
         {
+            policy ??= StreamSelectionPolicy.Default;
             var videos = streams.Where(s => s.Kind == StreamKind.VideoOnly).ToList();
             if (videos.Count == 0)
                 return null;
 
             // HDR only as a last resort.
-            var pool = videos.Where(s => !IsHdr(s)).ToList();
+            var pool = policy.AvoidHdr ? videos.Where(s => !IsHdr(s)).ToList() : videos;
             if (pool.Count == 0)
                 pool = videos;
 
             // The tallest picture up to the limit; if everything is taller, the lowest of those.
             var heights = pool.Select(s => s.Height ?? 0).Distinct().ToList();
-            var height = heights.Where(h => h <= MaxHeight).DefaultIfEmpty(heights.Min()).Max();
+            var height = heights.Where(h => h <= policy.MaxHeight).DefaultIfEmpty(heights.Min()).Max();
 
             return pool
                 .Where(s => (s.Height ?? 0) == height)
-                .OrderBy(CodecRank)
+                .OrderBy(s => policy.CodecRank(s.Codec))
                 .ThenByDescending(s => s.BitsPerSecond)
                 .First();
-        }
-
-        /// <summary>0 = easiest to decode. Streams without a codec come after the known SDR codecs.</summary>
-        private static int CodecRank(StreamCandidate stream)
-        {
-            var codec = stream.Codec;
-            if (codec == null)
-                return 3;
-
-            if (codec.StartsWith("avc1", StringComparison.OrdinalIgnoreCase))
-                return 0;
-
-            if (codec.StartsWith("vp9", StringComparison.OrdinalIgnoreCase) || codec.StartsWith("vp09", StringComparison.OrdinalIgnoreCase))
-                return 1;
-
-            if (codec.StartsWith("av01", StringComparison.OrdinalIgnoreCase))
-                return 2;
-
-            return 3;
         }
 
         /// <summary>VP9 profile 2 ("vp9.2", "vp09.02...") and AV1 with 10 bits ("av01.0.12M.10...") carry HDR.</summary>

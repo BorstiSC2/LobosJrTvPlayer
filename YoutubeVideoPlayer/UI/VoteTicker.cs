@@ -1,12 +1,24 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using YouTubeVideoPlayer.Twitch.Voting;
 
 namespace YouTubeVideoPlayer.UI
 {
-    /// <summary>Turns a running vote into what the vote ticker shows.</summary>
+    /// <summary>
+    /// Turns a running vote into what the vote ticker shows. Each <see cref="VoteKind"/> has its style in
+    /// <see cref="Styles"/>: a new kind of vote is a new entry there, not another branch.
+    /// </summary>
     internal static class VoteTicker
     {
+        /// <summary>How each kind of vote is shown.</summary>
+        private static readonly IReadOnlyDictionary<VoteKind, ITickerStyle> Styles = new Dictionary<VoteKind, ITickerStyle>
+        {
+            [VoteKind.NextVideo] = new OptionsStyle(hintSuffix: null),
+            [VoteKind.VideoAfterCurrent] = new OptionsStyle(hintSuffix: " for the video after this one"),
+            [VoteKind.Skip] = new SkipStyle()
+        };
+
         /// <summary>
         /// Whether the vote has all the ticker shows: its options are known. While a vote for a video still looks up its
         /// options, the ticker is not shown (it would only say "Vote" and get its options a few seconds later). The time left
@@ -23,11 +35,51 @@ namespace YouTubeVideoPlayer.UI
         public static TickerContent From(VoteDisplay display)
         {
             var time = display.TimeLeft is { } left ? VoteFormat.TimeLeft(left) : null;
-            var ending = display.Ending;
-            var most = display.Options.Count == 0 ? 0 : display.Options.Max(o => o.Votes);
+            return Styles[display.Kind].From(display, time);
+        }
 
-            if (display.Kind == VoteKind.Skip)
+        private static int MostVotes(VoteDisplay display) => display.Options.Count == 0 ? 0 : display.Options.Max(o => o.Votes);
+
+        /// <summary>How one kind of vote looks on the ticker.</summary>
+        private interface ITickerStyle
+        {
+            TickerContent From(VoteDisplay display, string? time);
+        }
+
+        /// <summary>A vote between videos: numbered options, bars as shares of all votes, every leader highlighted.</summary>
+        private sealed class OptionsStyle : ITickerStyle
+        {
+            private readonly string? _hintSuffix;
+
+            /// <param name="hintSuffix">Said after what to type, e.g. which video the vote is about.</param>
+            public OptionsStyle(string? hintSuffix) => _hintSuffix = hintSuffix;
+
+            public TickerContent From(VoteDisplay display, string? time)
             {
+                var most = MostVotes(display);
+                var total = display.Options.Sum(o => o.Votes);
+                var options = display.Options
+                    .Select(o => new TickerItem(
+                        o.Number,
+                        o.Title,
+                        total == 0 ? 0 : (double)o.Votes / total,
+                        o.Votes.ToString(),
+                        most > 0 && o.Votes == most))
+                    .ToList();
+                var hint = $"!vote 1–{display.Options.Count}" + _hintSuffix;
+                return new TickerContent(OverlayStyle.VoteGlyph, "Vote", time, null, options, hint, display.Ending);
+            }
+        }
+
+        /// <summary>
+        /// A skip vote: the video it is about, <c>!skip</c> and <c>!stay</c> with bars measured against the votes skipping
+        /// needs; only a sole leader is highlighted (a tie highlights neither).
+        /// </summary>
+        private sealed class SkipStyle : ITickerStyle
+        {
+            public TickerContent From(VoteDisplay display, string? time)
+            {
+                var most = MostVotes(display);
                 var required = Math.Max(1, display.Required ?? 1);
                 var items = display.Options
                     .Select(o => new TickerItem(
@@ -39,23 +91,8 @@ namespace YouTubeVideoPlayer.UI
                     .ToList();
                 var lead = display.Subject == null ? null : $"\"{display.Subject}\"";
                 return new TickerContent(OverlayStyle.SkipGlyph, "Skip this video?", time, lead, items,
-                    "Type " + string.Join(" or ", display.Options.Select(o => o.Command)), ending);
+                    "Type " + string.Join(" or ", display.Options.Select(o => o.Command)), display.Ending);
             }
-
-            var total = display.Options.Sum(o => o.Votes);
-            var options = display.Options
-                .Select(o => new TickerItem(
-                    o.Number,
-                    o.Title,
-                    total == 0 ? 0 : (double)o.Votes / total,
-                    o.Votes.ToString(),
-                    most > 0 && o.Votes == most))
-                .ToList();
-            var hint = $"!vote 1–{display.Options.Count}";
-            if (display.Kind == VoteKind.VideoAfterCurrent)
-                hint += " for the video after this one";
-
-            return new TickerContent(OverlayStyle.VoteGlyph, "Vote", time, null, options, hint, ending);
         }
     }
 }

@@ -15,11 +15,14 @@ namespace YouTubeVideoPlayer.YouTube
     {
         private readonly ILog _log;
         private readonly YoutubeClient _yt;
+        private readonly StreamSelectionPolicy _policy;
 
-        public YoutubeExplodeService(ILog log, YoutubeClient youtubeClient)
+        /// <param name="policy">Which streams to play; <see cref="StreamSelectionPolicy.Default"/> if not given.</param>
+        public YoutubeExplodeService(ILog log, YoutubeClient youtubeClient, StreamSelectionPolicy? policy = null)
         {
             _log = log;
             _yt = youtubeClient;
+            _policy = policy ?? StreamSelectionPolicy.Default;
         }
 
         public async Task<YouTubeVideoDetails> GetVideoAsync(string videoIdOrUrl, CancellationToken cancellationToken)
@@ -52,7 +55,7 @@ namespace YouTubeVideoPlayer.YouTube
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var streams = SelectStreams(_log, manifest, videoIdOrUrl);
+            var streams = SelectStreams(_log, manifest, videoIdOrUrl, _policy);
             return new ResolvedVideo(video.Title ?? string.Empty, video.Duration, streams.VideoUrl, streams.AudioUrl);
         }
 
@@ -71,7 +74,7 @@ namespace YouTubeVideoPlayer.YouTube
             return ids;
         }
 
-        internal static SelectedStreams SelectStreams(ILog log, StreamManifest manifest, string videoIdOrUrl)
+        internal static SelectedStreams SelectStreams(ILog log, StreamManifest manifest, string videoIdOrUrl, StreamSelectionPolicy? policy = null)
         {
             var candidates = new List<StreamCandidate>();
 
@@ -96,7 +99,7 @@ namespace YouTubeVideoPlayer.YouTube
                 .Select(s => new StreamCandidate(
                     StreamKind.Muxed, s.Url, s.Bitrate.BitsPerSecond, s.VideoCodec, s.VideoQuality.MaxHeight)));
 
-            return StreamSelector.SelectAndLog(log, candidates, videoIdOrUrl, YouTubeBackend.YoutubeExplode.DisplayName());
+            return StreamSelector.SelectAndLog(log, candidates, videoIdOrUrl, YouTubeBackend.YoutubeExplode.DisplayName(), policy);
         }
     }
 }

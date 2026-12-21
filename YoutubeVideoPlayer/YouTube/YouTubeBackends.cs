@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using YoutubeExplode;
@@ -92,30 +93,51 @@ namespace YouTubeVideoPlayer.YouTube
                 YtDlpService.DeleteLeftoverCookieCopies(log, signIn);
             var ytDlp = runner == null ? null : new YtDlpService(log, runner, settings.YtDlp.ExtraArguments, time, signIn);
 
-            if (settings.SelectedBackend == YouTubeBackend.YtDlp)
-            {
-                if (ytDlp == null)
-                {
-                    var where = Path.IsPathRooted(settings.YtDlp.Path) ? string.Empty : " in the app folder or on PATH";
-                    var problem = $"yt-dlp is chosen in {AppSettings.FileName} (youtube.backend), but '{settings.YtDlp.Path}' was not found{where}. " +
-                                  $"Videos and playlists are looked up with {explodeName} instead.";
-                    return new YouTubeBackends(explode, $"{explodeName} (yt-dlp.exe not found)", youtubeClient, null, null, problem);
-                }
-
-                return settings.Fallback
-                    ? new YouTubeBackends(new FallbackYouTubeService(log, ytDlp, ytDlpName, explode, explodeName, time),
-                        $"{ytDlpName} ({exe}), falling back to {explodeName}", youtubeClient, ytDlp, runner, null)
-                    : new YouTubeBackends(ytDlp, $"{ytDlpName} ({exe})", youtubeClient, ytDlp, runner, null);
-            }
-
+            // What could be used, with how the log names it; a backend that is not there (no exe) is not in the list.
+            var available = new Dictionary<YouTubeBackend, Link> { [YouTubeBackend.YoutubeExplode] = new(explode, explodeName, explodeName) };
             if (ytDlp != null)
+                available[YouTubeBackend.YtDlp] = new(ytDlp, ytDlpName, $"{ytDlpName} ({exe})");
+
+            if (!available.ContainsKey(settings.SelectedBackend))
             {
-                return new YouTubeBackends(new FallbackYouTubeService(log, explode, explodeName, ytDlp, ytDlpName, time),
-                    $"{explodeName}, falling back to {ytDlpName} ({exe})", youtubeClient, ytDlp, runner, null);
+                var where = Path.IsPathRooted(settings.YtDlp.Path) ? string.Empty : " in the app folder or on PATH";
+                var problem = $"yt-dlp is chosen in {AppSettings.FileName} (youtube.backend), but '{settings.YtDlp.Path}' was not found{where}. " +
+                              $"Videos and playlists are looked up with {explodeName} instead.";
+                return new YouTubeBackends(explode, $"{explodeName} (yt-dlp.exe not found)", youtubeClient, null, null, problem);
             }
 
-            var description = settings.Fallback ? $"{explodeName} (no fallback: yt-dlp.exe not found)" : explodeName;
-            return new YouTubeBackends(explode, description, youtubeClient, null, null, null);
+            // The chosen backend first; with the fallback the others after it, each asked when the one before fails.
+            var chain = new List<Link> { available[settings.SelectedBackend] };
+            if (settings.Fallback)
+                chain.AddRange(available.Where(a => a.Key != settings.SelectedBackend).Select(a => a.Value));
+
+            var description = string.Join(", falling back to ", chain.Select(link => link.Description));
+            if (settings.Fallback && chain.Count == 1)
+                description += " (no fallback: yt-dlp.exe not found)";
+
+            var usesYtDlp = chain.Any(link => ReferenceEquals(link.Service, ytDlp));
+            return new YouTubeBackends(Chain(log, chain, time), description, youtubeClient,
+                usesYtDlp ? ytDlp : null, usesYtDlp ? runner : null, null);
+        }
+
+        /// <summary>A backend in the fallback chain: its service, its name in "X failed ...; trying Y", and in the description.</summary>
+        private sealed record Link(IYouTubeService Service, string Name, string Description);
+
+        /// <summary>
+        /// The services one after the other: each <see cref="FallbackYouTubeService"/> asks the next link when its own
+        /// fails, so any number of backends compose without a change to it.
+        /// </summary>
+        private static IYouTubeService Chain(ILog log, IReadOnlyList<Link> chain, TimeProvider? time)
+        {
+            var service = chain[^1].Service;
+            var name = chain[^1].Name;
+            for (var i = chain.Count - 2; i >= 0; i--)
+            {
+                service = new FallbackYouTubeService(log, chain[i].Service, chain[i].Name, service, name, time);
+                name = chain[i].Name;
+            }
+
+            return service;
         }
 
         public void Dispose()

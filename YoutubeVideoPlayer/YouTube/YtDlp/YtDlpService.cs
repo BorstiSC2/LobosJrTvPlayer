@@ -44,6 +44,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         private readonly CancellationTokenSource _disposal = new();
         private readonly HashSet<string> _loggedWarnings = new(StringComparer.Ordinal);
         private readonly string? _cookiesFile;
+        private readonly StreamSelectionPolicy _policy;
         private bool? _usedCookies;
 
         /// <param name="extraArguments">Added to every run after the app's own arguments (<c>ytDlp.extraArguments</c>).</param>
@@ -51,13 +52,17 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         /// The saved YouTube sign-in (<see cref="SignIn.YouTubeSignIn.CookiesFile"/>): while it exists, every run gets a copy
         /// of it with <c>--cookies</c>. A copy, because yt-dlp writes the file back when it ends and several runs go at once.
         /// </param>
-        public YtDlpService(ILog log, IYtDlpRunner runner, IReadOnlyList<string>? extraArguments = null, TimeProvider? time = null, string? cookiesFile = null)
+        /// <param name="policy">Which streams to play; <see cref="StreamSelectionPolicy.Default"/> if not given.</param>
+        public YtDlpService(
+            ILog log, IYtDlpRunner runner, IReadOnlyList<string>? extraArguments = null, TimeProvider? time = null, string? cookiesFile = null,
+            StreamSelectionPolicy? policy = null)
         {
             _log = log;
             _runner = runner;
             _extraArguments = extraArguments ?? Array.Empty<string>();
             _time = time ?? TimeProvider.System;
             _cookiesFile = cookiesFile;
+            _policy = policy ?? StreamSelectionPolicy.Default;
         }
 
         /// <summary>The name of a run's copy of the cookies: <c>run-&lt;guid&gt;.cookies.txt</c> next to the saved ones.</summary>
@@ -114,7 +119,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         {
             var video = await GetVideoInfoAsync(videoIdOrUrl, cancellationToken).ConfigureAwait(false);
             var streams = YtDlpFormats.ToStreams(video.Formats);
-            var (selected, userAgent, availableFrom) = SelectStreams(_log, streams, videoIdOrUrl);
+            var (selected, userAgent, availableFrom) = SelectStreams(_log, streams, videoIdOrUrl, _policy);
 
             // YouTube answers 403 until the streams are available (measured: 6 s after the lookup), and the player gives
             // up on a 403. So the URLs are only handed out once they work.
@@ -157,7 +162,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
         /// the audio with the video's, so the audio comes from the same client as the video when there is one.
         /// </summary>
         internal static (SelectedStreams Streams, string? UserAgent, DateTimeOffset? AvailableFrom) SelectStreams(
-            ILog log, IReadOnlyList<YtDlpStream> streams, string videoIdOrUrl)
+            ILog log, IReadOnlyList<YtDlpStream> streams, string videoIdOrUrl, StreamSelectionPolicy? policy = null)
         {
             var candidates = streams.Select(s => s.Candidate).ToList();
             var userAgents = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -169,7 +174,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
             }
 
             var pool = candidates;
-            var video = StreamSelector.BestVideo(candidates);
+            var video = StreamSelector.BestVideo(candidates, policy);
             if (video != null)
             {
                 var userAgent = userAgents[video.Url];
@@ -179,7 +184,7 @@ namespace YouTubeVideoPlayer.YouTube.YtDlp
                     pool = candidates.Where(c => c.Kind != StreamKind.AudioOnly || sameClient.Contains(c)).ToList();
             }
 
-            var selected = StreamSelector.Select(pool);
+            var selected = StreamSelector.Select(pool, policy);
             StreamSelector.LogSelection(log, candidates, selected, videoIdOrUrl, YouTubeBackend.YtDlp.DisplayName());
 
             var availableFrom = availability.GetValueOrDefault(selected.VideoUrl);
