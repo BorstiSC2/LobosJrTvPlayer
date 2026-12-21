@@ -847,11 +847,11 @@ public class VideoPlayerFormTests
         Assert.Contains("(0)", app.Ticker);
         Assert.EndsWith("!vote 1–3", app.Ticker);
 
-        app.Votes.Vote(Chat.Command("!vote 2", user: "viewer"));
+        app.Votes.Vote(ChatUser.From(Chat.Command("!vote 2", user: "viewer")), 2);
         Assert.Contains("(1)", app.Ticker);
         Assert.True(app.TitleStrip.Ticker!.Items[1].Leading);
 
-        app.Votes.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        app.Votes.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         Assert.Null(app.Ticker);
     }, sta: true);
 
@@ -871,7 +871,7 @@ public class VideoPlayerFormTests
         Assert.False(app.NowPlaying.IsShown);
         Assert.False(app.Card.Showing);
 
-        app.Votes.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        app.Votes.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         await Async.WaitUntilAsync(() => !app.TitleStrip.Visible);
         Assert.False(app.Card.Showing); // not postponed either
 
@@ -908,16 +908,16 @@ public class VideoPlayerFormTests
         await app.ShowAsync();
         await app.PressPlayAsync();
 
-        Assert.Null(app.VoteSkip!.Start(Chat.Command("!voteskip")));
+        Assert.Null(app.VoteSkip!.Start(ChatUser.From(Chat.Command("!voteskip"))));
 
         Assert.StartsWith("Skip this video? 1:00  |  \"Title a", app.Ticker);
         Assert.Contains("!skip (1 of 1)  ·  !stay (0)", app.Ticker);
         Assert.EndsWith("Type !skip or !stay", app.Ticker);
 
-        app.VoteSkip.Vote(Chat.Command("!stay", user: "other"), skip: false);
+        app.VoteSkip.Vote(ChatUser.From(Chat.Command("!stay", user: "other")), skip: false);
         Assert.Contains("!skip (1 of 1)  ·  !stay (1)", app.Ticker);
 
-        app.VoteSkip.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        app.VoteSkip.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         Assert.Null(app.Ticker);
     }, sta: true);
 
@@ -940,7 +940,7 @@ public class VideoPlayerFormTests
                 gaps.Add("card");
         }
 
-        Assert.Null(app.VoteSkip!.Start(Chat.Command("!voteskip"))); // one !skip is enough here
+        Assert.Null(app.VoteSkip!.Start(ChatUser.From(Chat.Command("!voteskip")))); // one !skip is enough here
         app.VoteSkip.DisplayChanged += Check;
         app.Votes!.DisplayChanged += Check;
         await Async.SettleAsync();

@@ -29,10 +29,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         TimeSpan Duration { get; }
 
         /// <summary>Starts a vote whose winner plays right away; a reply for the chat if it could not be started.</summary>
-        Task<string?> StartAsync(ChatCommandContext context);
-
-        /// <inheritdoc cref="StartAsync(ChatCommandContext)"/>
-        /// <param name="startedBy">Who started the vote, for the log (e.g. <c>!voteskip</c>).</param>
+        /// <param name="startedBy">Who started the vote, for the log (a login name, or e.g. <c>!voteskip</c>).</param>
         /// <param name="duration">Length of the countdown; <see cref="Duration"/> by default.</param>
         Task<string?> StartAsync(string startedBy, TimeSpan? duration = null);
 
@@ -42,11 +39,14 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         /// </summary>
         Task<string?> StartAfterCurrentAsync(TimeSpan duration, DateTimeOffset? mustEndBy = null, bool holdNextVideo = false);
 
-        /// <summary>Registers a ballot (<c>!vote n</c>). A later ballot of the same viewer replaces the earlier one.</summary>
-        void Vote(ChatCommandContext context);
+        /// <summary>
+        /// Registers a ballot for option <paramref name="option"/> (1-based, <c>!vote n</c>); a number that is not an option
+        /// is ignored. A later ballot of the same viewer replaces the earlier one.
+        /// </summary>
+        void Vote(ChatUser voter, int option);
 
         /// <summary>Cancels the running vote; the chat reply.</summary>
-        string Cancel(ChatCommandContext context);
+        string Cancel(ChatUser cancelledBy);
 
         /// <summary>What <c>!voteinfo</c> says about the running vote; <c>null</c> without one.</summary>
         string? DescribeForChat();
@@ -59,13 +59,13 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         bool IsRunning { get; }
 
         /// <summary>Starts a vote about skipping the current video; a reply for the chat if it could not be started.</summary>
-        string? Start(ChatCommandContext context);
+        string? Start(ChatUser startedBy);
 
         /// <summary>Registers a <c>!skip</c> (<paramref name="skip"/> = <c>true</c>) or <c>!stay</c> ballot.</summary>
-        void Vote(ChatCommandContext context, bool skip);
+        void Vote(ChatUser voter, bool skip);
 
         /// <summary>Cancels a running vote (no result, no cooldown); the chat reply, or <c>null</c> if none runs.</summary>
-        string? Cancel(ChatCommandContext context);
+        string? Cancel(ChatUser cancelledBy);
 
         /// <summary>What <c>!voteinfo</c> says about the running vote; <c>null</c> without one.</summary>
         string? DescribeForChat();

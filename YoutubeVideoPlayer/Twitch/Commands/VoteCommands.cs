@@ -31,21 +31,16 @@ namespace YouTubeVideoPlayer.Twitch.Commands
             if (_voteSkip is { IsRunning: true })
                 return Task.FromResult<string?>("A !voteskip vote is running – wait for it, or end it with !cancelvote.");
 
-            return _votes.StartAsync(context);
+            return _votes.StartAsync(context.Username);
         }
     }
 
     /// <summary><c>!cancelvote</c> (privileged): stops the running vote (a <c>!voteskip</c> vote too) without changing the video.</summary>
     public sealed class CancelVoteCommand : IChatCommand
     {
-        private readonly INextVideoVote _votes;
-        private readonly ISkipVote? _voteSkip;
+        private readonly IVoteRegistry _votes;
 
-        public CancelVoteCommand(INextVideoVote votes, ISkipVote? voteSkip = null)
-        {
-            _votes = votes;
-            _voteSkip = voteSkip;
-        }
+        public CancelVoteCommand(IVoteRegistry votes) => _votes = votes;
 
         public string Name => "cancelvote";
 
@@ -57,7 +52,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         public TimeSpan Cooldown => TimeSpan.Zero;
 
         public Task<string?> ExecuteAsync(ChatCommandContext context) =>
-            Task.FromResult<string?>(_voteSkip?.Cancel(context) ?? _votes.Cancel(context));
+            Task.FromResult<string?>(_votes.Cancel(ChatUser.From(context)));
     }
 
     /// <summary><c>!vote n</c> (everyone): votes for option n of the running vote. No reply, to keep the chat clean.</summary>
@@ -80,8 +75,14 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         public Task<string?> ExecuteAsync(ChatCommandContext context)
         {
-            _votes.Vote(context);
+            if (context.Arguments.Count > 0 && TryParseOption(context.Arguments[0], out var option))
+                _votes.Vote(ChatUser.From(context), option);
+
             return Task.FromResult<string?>(null);
         }
+
+        /// <summary>The option number in <c>!vote 2</c>, also written <c>#2</c>, <c>2)</c> or <c>2.</c>.</summary>
+        internal static bool TryParseOption(string argument, out int option) =>
+            int.TryParse(argument.Trim('#', ')', '.', ' '), out option);
     }
 }

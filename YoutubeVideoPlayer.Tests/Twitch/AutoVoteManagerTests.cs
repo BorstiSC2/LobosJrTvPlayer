@@ -204,7 +204,7 @@ public class AutoVoteManagerTests
         setup.Remaining(TimeSpan.FromMinutes(5));
         setup.AutoVote.Enabled = true;
         await Async.WaitUntilAsync(() => setup.Votes.IsRunning && setup.Sent.Count > 0);
-        setup.Votes.Vote(Chat.Command("!vote 2", user: "anna"));
+        setup.Votes.Vote(ChatUser.From(Chat.Command("!vote 2", user: "anna")), 2);
 
         // Posting the options, then the countdown (one second at a time like a real clock).
         for (var i = 0; i < 40 && setup.Votes.IsRunning; i++)
@@ -299,7 +299,7 @@ public class AutoVoteManagerTests
         var start = setup.Time.GetUtcNow();
         Assert.Equal(start + TimeSpan.FromSeconds(6) + TimeSpan.FromMinutes(2), setup.Hold.Until);
 
-        setup.Votes.Vote(Chat.Command("!vote 3", user: "anna"));
+        setup.Votes.Vote(ChatUser.From(Chat.Command("!vote 3", user: "anna")), 3);
         await setup.RunVoteToTheEndAsync();
 
         Assert.Equal("c", setup.QueuedVideo());
@@ -424,7 +424,7 @@ public class AutoVoteManagerTests
     {
         using var setup = new Setup(voteDuration: TimeSpan.FromSeconds(15));
         setup.Remaining(TimeSpan.FromMinutes(4));
-        await setup.Votes.StartAsync(Chat.Command("!skipvote", user: "mod", moderator: true)); // manual vote
+        await setup.Votes.StartAsync("mod"); // manual vote
         setup.AutoVote.Enabled = true;
 
         await setup.TickAsync();

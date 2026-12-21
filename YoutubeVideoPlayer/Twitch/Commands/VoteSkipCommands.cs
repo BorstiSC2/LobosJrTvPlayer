@@ -27,7 +27,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         public TimeSpan Cooldown { get; }
 
-        public Task<string?> ExecuteAsync(ChatCommandContext context) => Task.FromResult(_voteSkip.Start(context));
+        public Task<string?> ExecuteAsync(ChatCommandContext context) => Task.FromResult(_voteSkip.Start(ChatUser.From(context)));
     }
 
     /// <summary><c>!skip</c> (everyone): a ballot for skipping in a running <c>!voteskip</c> vote. Does nothing otherwise.</summary>
@@ -50,7 +50,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         public Task<string?> ExecuteAsync(ChatCommandContext context)
         {
-            _voteSkip.Vote(context, skip: true);
+            _voteSkip.Vote(ChatUser.From(context), skip: true);
             return Task.FromResult<string?>(null);
         }
     }
@@ -75,7 +75,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         public Task<string?> ExecuteAsync(ChatCommandContext context)
         {
-            _voteSkip.Vote(context, skip: false);
+            _voteSkip.Vote(ChatUser.From(context), skip: false);
             return Task.FromResult<string?>(null);
         }
     }
@@ -88,13 +88,11 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     {
         internal const string NoVoteMessage = "No vote is running right now.";
 
-        private readonly INextVideoVote _votes;
-        private readonly ISkipVote? _voteSkip;
+        private readonly IVoteRegistry _votes;
 
-        public VoteInfoCommand(INextVideoVote votes, ISkipVote? voteSkip, TimeSpan cooldown)
+        public VoteInfoCommand(IVoteRegistry votes, TimeSpan cooldown)
         {
             _votes = votes;
-            _voteSkip = voteSkip;
             Cooldown = cooldown;
         }
 
@@ -108,6 +106,6 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         public TimeSpan Cooldown { get; }
 
         public Task<string?> ExecuteAsync(ChatCommandContext context) =>
-            Task.FromResult<string?>(_voteSkip?.DescribeForChat() ?? _votes.DescribeForChat() ?? NoVoteMessage);
+            Task.FromResult<string?>(_votes.DescribeForChat() ?? NoVoteMessage);
     }
 }

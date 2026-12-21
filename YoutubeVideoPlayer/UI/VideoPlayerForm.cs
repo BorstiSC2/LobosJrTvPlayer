@@ -212,7 +212,7 @@ namespace YouTubeVideoPlayer.UI
             _toolTip.SetToolTip(
                 _autoVoteCheckBox,
                 _autoVote != null
-                    ? $"Starts a chat vote {SkipVoteManager.FormatDuration(_autoVote.LeadTime)} before the video ends. The winner plays after the current video.\n" +
+                    ? $"Starts a chat vote {VoteFormat.Duration(_autoVote.LeadTime)} before the video ends. The winner plays after the current video.\n" +
                       "A video too short for a 2-minute vote is followed by a black screen until the vote is over."
                     : "Needs the Twitch bot (see twitchsettings.json).");
             _controlPanel.Controls.Add(_autoVoteCheckBox);

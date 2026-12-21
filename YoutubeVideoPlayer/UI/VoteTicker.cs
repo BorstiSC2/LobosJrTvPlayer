@@ -22,7 +22,7 @@ namespace YouTubeVideoPlayer.UI
         /// </summary>
         public static TickerContent From(VoteDisplay display)
         {
-            var time = display.TimeLeft is { } left ? SkipVoteManager.FormatTimeLeft(left) : null;
+            var time = display.TimeLeft is { } left ? VoteFormat.TimeLeft(left) : null;
             var ending = display.Ending;
             var most = display.Options.Count == 0 ? 0 : display.Options.Max(o => o.Votes);
 

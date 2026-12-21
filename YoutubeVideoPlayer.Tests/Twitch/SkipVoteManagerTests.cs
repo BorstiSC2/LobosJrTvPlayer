@@ -58,10 +58,10 @@ public class SkipVoteManagerTests
 
         public SkipVoteManager Manager { get; }
 
-        public Task<string?> StartAsync(string user = "mod") => Manager.StartAsync(TestSupport.Chat.Command("!skipvote", user: user, moderator: true));
+        public Task<string?> StartAsync(string user = "mod") => Manager.StartAsync(user);
 
         public void Vote(string user, string choice, string? userId = null) =>
-            Manager.Vote(TestSupport.Chat.Command("!vote " + choice, user: user, userId: userId));
+            _ = new VoteCommand(Manager).ExecuteAsync(TestSupport.Chat.Command("!vote " + choice, user: user, userId: userId)); // completes at once
 
         /// <summary>
         /// Moves the clock forward in two halves: the second countdown (after the halfway reminder) is only
@@ -675,7 +675,7 @@ public class SkipVoteManagerTests
         await setup.StartAsync();
         setup.Vote("anna", "1");
 
-        var reply = setup.Manager.Cancel(Chat.Command("!cancelvote", user: "streamer", broadcaster: true));
+        var reply = setup.Manager.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "streamer", broadcaster: true)));
         await setup.FinishAsync(TimeSpan.FromMinutes(5));
 
         Assert.Equal("The vote was cancelled by STREAMER.", reply);
@@ -694,7 +694,7 @@ public class SkipVoteManagerTests
         await Async.SettleAsync();
         Assert.Equal(2, setup.Sent.Count); // rules and option 1
 
-        setup.Manager.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        setup.Manager.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         await setup.FinishAsync(TimeSpan.FromMinutes(5));
 
         Assert.Equal(2, setup.Sent.Count);
@@ -706,7 +706,7 @@ public class SkipVoteManagerTests
     {
         using var setup = new Setup();
 
-        Assert.Equal("There is no vote running.", setup.Manager.Cancel(Chat.Command("!cancelvote")));
+        Assert.Equal("There is no vote running.", setup.Manager.Cancel(ChatUser.From(Chat.Command("!cancelvote"))));
     });
 
     [Fact]
@@ -722,7 +722,7 @@ public class SkipVoteManagerTests
 
         var start = setup.StartAsync();
         await Async.SettleAsync();
-        var reply = setup.Manager.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        var reply = setup.Manager.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         var startReply = await start;
         await setup.FinishAsync();
 
@@ -783,7 +783,7 @@ public class SkipVoteManagerTests
         setup.Playback.HoldNextVideo().Returns(hold);
         await setup.Manager.StartAfterCurrentAsync(TimeSpan.FromMinutes(2), holdNextVideo: true);
 
-        setup.Manager.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        setup.Manager.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         await setup.FinishAsync();
 
         hold.Received(1).Release();
@@ -1065,7 +1065,7 @@ public class SkipVoteManagerTests
         var changes = 0;
         setup.Manager.DisplayChanged += (_, _) => changes++;
 
-        var start = setup.Manager.StartAsync(TestSupport.Chat.Command("!forcevoteskip", user: "mod"));
+        var start = setup.Manager.StartAsync("mod");
         await Async.SettleAsync();
         Assert.True(setup.Manager.IsRunning);
         var preparing = setup.Manager.Display!;
@@ -1139,7 +1139,7 @@ public class SkipVoteManagerTests
             await setup.StartAsync();
             var changed = false;
             setup.Manager.DisplayChanged += (_, _) => changed = true;
-            setup.Manager.Cancel(TestSupport.Chat.Command("!cancelvote", user: "mod"));
+            setup.Manager.Cancel(ChatUser.From(TestSupport.Chat.Command("!cancelvote", user: "mod")));
             Assert.True(changed);
             Assert.Null(setup.Manager.Display);
         }
@@ -1160,7 +1160,7 @@ public class SkipVoteManagerTests
         var displays = new List<VoteDisplay?>();
         setup.Manager.DisplayChanged += (_, _) => displays.Add(setup.Manager.Display);
 
-        Assert.NotNull(await setup.Manager.StartAsync(TestSupport.Chat.Command("!forcevoteskip", user: "mod")));
+        Assert.NotNull(await setup.Manager.StartAsync("mod"));
 
         Assert.Equal(2, displays.Count); // being prepared, then gone
         Assert.Empty(displays[0]!.Options);
@@ -1198,7 +1198,7 @@ public class VoteCommandTests
     {
         var (votes, _) = CreateVotes();
 
-        IChatCommand[] commands = { new ForceVoteSkipCommand(votes), new CancelVoteCommand(votes), new VoteCommand(votes) };
+        IChatCommand[] commands = { new ForceVoteSkipCommand(votes), new CancelVoteCommand(new VoteRegistry(votes, null)), new VoteCommand(votes) };
 
         Assert.Equal(new[] { "forcevoteskip", "cancelvote", "vote" }, commands.Select(c => c.Name));
         Assert.Equal(new[] { true, true, false }, commands.Select(c => c.RequiresModerator));
@@ -1213,7 +1213,7 @@ public class VoteCommandTests
         Assert.Null(await new ForceVoteSkipCommand(votes).ExecuteAsync(Chat.Command("!forcevoteskip")));
         Assert.True(votes.IsRunning);
         Assert.Null(await new VoteCommand(votes).ExecuteAsync(Chat.Command("!vote 1")));
-        Assert.Equal("The vote was cancelled by MOD.", await new CancelVoteCommand(votes).ExecuteAsync(Chat.Command("!cancelvote", user: "mod")));
+        Assert.Equal("The vote was cancelled by MOD.", await new CancelVoteCommand(new VoteRegistry(votes, null)).ExecuteAsync(Chat.Command("!cancelvote", user: "mod")));
         Assert.False(votes.IsRunning);
     });
 }

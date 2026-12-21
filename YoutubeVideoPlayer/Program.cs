@@ -93,6 +93,7 @@ namespace YouTubeVideoPlayer
             AutoVoteManager? autoVote = null;
             ChatActivityTracker? chatters = null;
             VoteSkipManager? voteSkip = null;
+            VoteRegistry? voteRegistry = null;
             PlaylistAnnouncer? announcer = null;
             TwitchStreamClient? streams = null;
             MainChannelWatcher? mainChannel = null;
@@ -125,6 +126,7 @@ namespace YouTubeVideoPlayer
                     NextVideoVoteDuration = TimeSpan.FromSeconds(twitchSettings.VoteSkip.NextVideoVoteDurationSeconds)
                 };
                 var runningVoteSkip = voteSkip;
+                voteRegistry = new VoteRegistry(votes, voteSkip);
                 autoVote = new AutoVoteManager(
                     twitch,
                     playback,
@@ -168,9 +170,9 @@ namespace YouTubeVideoPlayer
                         new ModVodCommandsCommand(() => commands!.Commands, Cooldown(cooldowns.ModVodCommands)),
                         new CommandHelpCommand(() => commands!.Commands, Cooldown(cooldowns.CommandHelp)),
                         new VoteSkipCommand(voteSkip, Cooldown(cooldowns.VoteSkip)),
-                        new VoteInfoCommand(votes, voteSkip, Cooldown(cooldowns.VoteInfo)),
+                        new VoteInfoCommand(voteRegistry, Cooldown(cooldowns.VoteInfo)),
                         new ForceVoteSkipCommand(votes, voteSkip),
-                        new CancelVoteCommand(votes, voteSkip),
+                        new CancelVoteCommand(voteRegistry),
                         // Ballots: not listed by !vodcommands, the votes name them.
                         new VoteCommand(votes),
                         new SkipBallotCommand(voteSkip),
@@ -183,7 +185,7 @@ namespace YouTubeVideoPlayer
             using var swapScheduler = new PlaylistSwapScheduler(
                 playlists,
                 playback,
-                votes == null ? null : () => votes.IsRunning || voteSkip!.IsRunning,
+                voteRegistry == null ? null : () => voteRegistry.IsAnyRunning,
                 autoVoteLeadTime: autoVote?.LeadTime);
 
             try
@@ -197,7 +199,7 @@ namespace YouTubeVideoPlayer
                     twitchTokens,
                     twitchSettings?.SignIn.BotLogin ?? string.Empty,
                     autoVote,
-                    votes == null ? null : new IVoteDisplay[] { voteSkip!, votes },
+                    voteRegistry?.Displays,
                     nowPlaying,
                     avatars,
                     youtubeBackends is { OffersSignIn: true, YtDlpRunner: { } signInYtDlp }

@@ -63,11 +63,11 @@ public class VoteSkipManagerTests
 
         public NowPlaying? Current { get; set; } = new NowPlaying("current", "Boring video", null);
 
-        public string? Start(string user = "viewer") => VoteSkip.Start(TestSupport.Chat.Command("!voteskip", user: user));
+        public string? Start(string user = "viewer") => VoteSkip.Start(ChatUser.From(TestSupport.Chat.Command("!voteskip", user: user)));
 
-        public void Skip(string user) => VoteSkip.Vote(TestSupport.Chat.Command("!skip", user: user), skip: true);
+        public void Skip(string user) => VoteSkip.Vote(ChatUser.From(TestSupport.Chat.Command("!skip", user: user)), skip: true);
 
-        public void Stay(string user) => VoteSkip.Vote(TestSupport.Chat.Command("!stay", user: user), skip: false);
+        public void Stay(string user) => VoteSkip.Vote(ChatUser.From(TestSupport.Chat.Command("!stay", user: user)), skip: false);
 
         /// <summary>
         /// Runs the vote to its end in two halves: the second countdown (after the halfway reminder) is only scheduled
@@ -154,7 +154,7 @@ public class VoteSkipManagerTests
     public void Start_IsRefused_WhileAVoteForTheNextVideoRuns() => UiContext.Run(async () =>
     {
         using var setup = new Setup();
-        await setup.Votes.StartAsync(Chat.Command("!forcevoteskip", user: "mod", moderator: true));
+        await setup.Votes.StartAsync("mod");
 
         Assert.Equal($"A vote is already running {Dash} !voteinfo shows it.", setup.Start());
         Assert.False(setup.VoteSkip.IsRunning);
@@ -267,7 +267,7 @@ public class VoteSkipManagerTests
         setup.Start();
         await setup.FinishAsync();
 
-        Assert.NotNull(setup.VoteSkip.Cancel(Chat.Command("!cancelvote", user: "mod")));
+        Assert.NotNull(setup.VoteSkip.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod"))));
         send.SetResult();
         await Async.SettleAsync();
 
@@ -287,7 +287,7 @@ public class VoteSkipManagerTests
 
         Assert.StartsWith("A vote is already running", setup.Start("other"));
 
-        setup.Votes.Cancel(Chat.Command("!cancelvote", user: "mod"));
+        setup.Votes.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         Assert.Null(setup.Start("other"));
     });
 
@@ -449,7 +449,7 @@ public class VoteSkipManagerTests
         await Async.SettleAsync();
         var sent = setup.Sent.Count;
 
-        var reply = await new CancelVoteCommand(setup.Votes, setup.VoteSkip).ExecuteAsync(Chat.Command("!cancelvote", user: "mod"));
+        var reply = await new CancelVoteCommand(new VoteRegistry(setup.Votes, setup.VoteSkip)).ExecuteAsync(Chat.Command("!cancelvote", user: "mod"));
         await setup.FinishAsync();
 
         Assert.Equal("The !voteskip vote was cancelled by MOD.", reply);
@@ -464,7 +464,7 @@ public class VoteSkipManagerTests
         using var setup = new Setup();
         await setup.Votes.StartAsync("mod");
 
-        var reply = await new CancelVoteCommand(setup.Votes, setup.VoteSkip).ExecuteAsync(Chat.Command("!cancelvote", user: "mod"));
+        var reply = await new CancelVoteCommand(new VoteRegistry(setup.Votes, setup.VoteSkip)).ExecuteAsync(Chat.Command("!cancelvote", user: "mod"));
 
         Assert.Equal("The vote was cancelled by MOD.", reply);
         Assert.False(setup.Votes.IsRunning);
@@ -500,7 +500,7 @@ public class VoteSkipManagerTests
             new VoteSkipCommand(setup.VoteSkip, TimeSpan.FromSeconds(5)),
             new SkipBallotCommand(setup.VoteSkip),
             new StayBallotCommand(setup.VoteSkip),
-            new VoteInfoCommand(setup.Votes, setup.VoteSkip, TimeSpan.FromSeconds(30)),
+            new VoteInfoCommand(new VoteRegistry(setup.Votes, setup.VoteSkip), TimeSpan.FromSeconds(30)),
             new ForceVoteSkipCommand(setup.Votes, setup.VoteSkip)
         };
 
@@ -590,7 +590,7 @@ public class VoteSkipManagerTests
         using (var setup = new Setup())
         {
             setup.Start();
-            setup.VoteSkip.Cancel(Chat.Command("!cancelvote", user: "mod"));
+            setup.VoteSkip.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
             Assert.Null(setup.VoteSkip.Display);
         }
     });
@@ -600,7 +600,7 @@ public class VoteSkipManagerTests
     #region !voteinfo
 
     private static Task<string?> VoteInfoAsync(Setup setup) =>
-        new VoteInfoCommand(setup.Votes, setup.VoteSkip, TimeSpan.FromSeconds(30)).ExecuteAsync(Chat.Command("!voteinfo"));
+        new VoteInfoCommand(new VoteRegistry(setup.Votes, setup.VoteSkip), TimeSpan.FromSeconds(30)).ExecuteAsync(Chat.Command("!voteinfo"));
 
     [Fact]
     public void VoteInfo_WithoutAVote() => UiContext.Run(async () =>

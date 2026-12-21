@@ -380,7 +380,7 @@ public class ShuffleTests
         var time = new FakeTimeProvider();
         var (votes, sent) = VoteOn(setup, playlists, "e2", time);
 
-        var reply = await votes.StartAsync(YouTubeVideoPlayer.Tests.TestSupport.Chat.Command("!skipvote", moderator: true));
+        var reply = await votes.StartAsync("user");
         await PostAllOptionsAsync(time);
 
         Assert.Null(reply);
@@ -399,7 +399,7 @@ public class ShuffleTests
         var time = new FakeTimeProvider();
         var (votes, sent) = VoteOn(setup, playlists, "e2", time);
 
-        var reply = await votes.StartAsync(YouTubeVideoPlayer.Tests.TestSupport.Chat.Command("!skipvote", moderator: true));
+        var reply = await votes.StartAsync("user");
         await Async.SettleAsync();
         time.Advance(SkipVoteManager.MessageDelay);
         await Async.SettleAsync();
@@ -419,7 +419,7 @@ public class ShuffleTests
         await playlists.InitializeAsync();
         var (votes, sent) = VoteOn(setup, playlists, "e1", new FakeTimeProvider());
 
-        var reply = await votes.StartAsync(YouTubeVideoPlayer.Tests.TestSupport.Chat.Command("!skipvote", moderator: true));
+        var reply = await votes.StartAsync("user");
 
         Assert.Equal("There are not enough videos available for a vote.", reply);
         Assert.Empty(sent);

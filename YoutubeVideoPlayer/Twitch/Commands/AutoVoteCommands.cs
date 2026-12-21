@@ -68,7 +68,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         {
             var now = changed ? "now " : string.Empty;
             return autoVote.Enabled
-                ? $"Autovote is {now}ON: a vote for the next video starts {SkipVoteManager.FormatDuration(autoVote.LeadTime)} before the current video ends."
+                ? $"Autovote is {now}ON: a vote for the next video starts {VoteFormat.Duration(autoVote.LeadTime)} before the current video ends."
                 : $"Autovote is {now}OFF: no vote starts by itself.";
         }
     }
