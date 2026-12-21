@@ -35,35 +35,35 @@ namespace YouTubeVideoPlayer.Twitch
         private readonly SemaphoreSlim _connectGate = new(1, 1);
         private readonly ContextTimer _reconnectTimer;
         private readonly TimeProvider _time;
+        private readonly ReconnectBackoff _backoff = new();
+        private readonly ConnectionAnnouncer _announcer = new();
         private (string Login, string AccessToken)? _reconnect;
-        private int _reconnectAttempts;
         private bool _started;
         private bool _initialized;
         private bool _loginRetried;
         private bool _disposed;
-        private bool _quietReconnect;
         private bool _hasConnected;
 
         /// <summary>Posted in chat when the bot connects for the first time after the app started.</summary>
-        internal const string ConnectedMessage = "Vod-Bot online. Have fun watching!";
+        internal const string ConnectedMessage = ConnectionAnnouncer.ConnectedMessage;
 
         /// <summary>
         /// Posted in chat when the bot is back after the connection was lost (not for a credential swap
         /// after a token renewal).
         /// </summary>
-        internal const string ReconnectedMessage = "Vod-Bot lost its connection and is back online.";
+        internal const string ReconnectedMessage = ConnectionAnnouncer.ReconnectedMessage;
 
         /// <summary>Posted in chat when the application closes while the bot is connected.</summary>
-        internal const string GoodbyeMessage = "Vod-Bot is going offline. See you next time!";
+        internal const string GoodbyeMessage = ConnectionAnnouncer.GoodbyeMessage;
 
         /// <summary>How long the goodbye gets to leave TwitchLib's send queue before the connection is closed.</summary>
         internal static readonly TimeSpan GoodbyeFlushDelay = TimeSpan.FromMilliseconds(500);
 
         /// <summary>Wait before the first new attempt after a connect failed; it doubles with every further failure.</summary>
-        internal static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(15);
+        internal static readonly TimeSpan ReconnectDelay = ReconnectBackoff.InitialDelay;
 
         /// <summary>The longest wait between two connect attempts.</summary>
-        internal static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromMinutes(5);
+        internal static readonly TimeSpan MaxReconnectDelay = ReconnectBackoff.MaxDelay;
 
         /// <param name="tokens">The app sign-in; <c>null</c> to use the manual token from the settings.</param>
         /// <param name="client">The TwitchLib client; a new <see cref="TwitchClient"/> by default.</param>
@@ -190,7 +190,7 @@ namespace YouTubeVideoPlayer.Twitch
                 if (_client.IsConnected)
                 {
                     // A planned credential swap: the chat should not see a new greeting every few hours.
-                    _quietReconnect = true;
+                    _announcer.ExpectQuietReconnect();
                     await Task.Run(() => _client.DisconnectAsync());
                 }
 
@@ -220,7 +220,7 @@ namespace YouTubeVideoPlayer.Twitch
             catch (Exception ex)
             {
                 Logger.Log("Connecting to Twitch failed.", ex);
-                _quietReconnect = false;
+                _announcer.CancelQuietReconnect();
                 SetState(TwitchConnectionState.Disconnected);
                 ScheduleReconnect(login, accessToken);
             }
@@ -232,18 +232,14 @@ namespace YouTubeVideoPlayer.Twitch
 
         /// <summary>
         /// Nothing else would connect again after a failed attempt (TwitchLib only reconnects a connection that
-        /// was established), so try again after a pause that doubles with every failure.
+        /// was established), so try again after a pause that doubles with every failure (<see cref="ReconnectBackoff"/>).
         /// </summary>
         private void ScheduleReconnect(string login, string accessToken)
         {
             if (_disposed)
                 return;
 
-            var delay = ReconnectDelay * Math.Pow(2, Math.Min(_reconnectAttempts, 10));
-            if (delay > MaxReconnectDelay)
-                delay = MaxReconnectDelay;
-
-            _reconnectAttempts++;
+            var delay = _backoff.NextDelay();
             _reconnect = (login, accessToken);
             Logger.Log($"Trying to connect to Twitch again in {delay.TotalSeconds:0} seconds.");
             _reconnectTimer.Start(delay);
@@ -388,18 +384,12 @@ namespace YouTubeVideoPlayer.Twitch
 
             if (state == TwitchConnectionState.Connected)
             {
-                _reconnectAttempts = 0;
-
-                // Joining and reconnecting both end up here; only the first change to Connected announces itself.
-                var quiet = _quietReconnect;
-                var initial = !_hasConnected;
-                _quietReconnect = false;
+                _backoff.Reset();
                 _hasConnected = true;
-                if (!quiet)
-                {
-                    SendMessageAsync(initial ? ConnectedMessage : ReconnectedMessage)
-                        .FireAndForget("Sending the Twitch connect message failed.");
-                }
+
+                // Joining and reconnecting both end up here; the announcer knows which of them to say something about.
+                if (_announcer.OnConnected() is { } message)
+                    SendMessageAsync(message).FireAndForget("Sending the Twitch connect message failed.");
             }
         }
 
@@ -418,9 +408,9 @@ namespace YouTubeVideoPlayer.Twitch
                 return;
 
             // Say goodbye while the connection is still up (SendMessageAsync is a no-op once disposed).
-            if (State == TwitchConnectionState.Connected)
+            if (_announcer.Goodbye(State) is { } goodbye)
             {
-                await SendMessageAsync(GoodbyeMessage);
+                await SendMessageAsync(goodbye);
                 await Task.Delay(GoodbyeFlushDelay, _time);
             }
 

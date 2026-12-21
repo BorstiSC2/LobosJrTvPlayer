@@ -1,22 +1,26 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
-using YouTubeVideoPlayer.Infrastructure;
 
 namespace YouTubeVideoPlayer.Twitch
 {
     /// <summary>
-    /// Bot credentials and options, read from <c>twitchsettings.json</c> next to the executable. A file of an older layout
-    /// is migrated (<see cref="TwitchSettingsMigration"/>) and written back; the original is kept as a backup. Settings
-    /// the file does not have are added with their defaults, so the file always shows every setting.
+    /// Bot credentials and options, read from <c>twitchsettings.json</c> next to the executable
+    /// (<see cref="TwitchSettingsFile"/> reads, migrates and writes the file). This class holds the settings, their
+    /// defaults and their ranges (<see cref="Normalize"/>).
     /// </summary>
     public sealed class TwitchSettings
     {
         public const string FileName = "twitchsettings.json";
+
+        /// <summary>
+        /// The shortest length of any vote, in seconds: the lower bound of every vote length setting, and of a vote that is
+        /// shortened to end in time (<see cref="Voting.SkipVoteManager.MinimumDuration"/>).
+        /// </summary>
+        public const int MinVoteSeconds = 15;
 
         /// <summary>The layout of the file (<see cref="TwitchSettingsMigration.CurrentVersion"/> once loaded).</summary>
         public int Version { get; set; } = TwitchSettingsMigration.CurrentVersion;
@@ -135,27 +139,6 @@ namespace YouTubeVideoPlayer.Twitch
             public int ModVodCommands { get; set; } = 5;
 
             public int CommandHelp { get; set; } = 5;
-
-            internal void Clamp()
-            {
-                static int Seconds(int value) => Math.Clamp(value, 0, 3600);
-
-                PlaybackControl = Seconds(PlaybackControl);
-                Current = Seconds(Current);
-                Playlist = Seconds(Playlist);
-                VoteSkip = Seconds(VoteSkip);
-                VoteInfo = Math.Clamp(VoteInfo, 30, 3600);
-                ShuffleStatus = Seconds(ShuffleStatus);
-                ToggleShuffle = Seconds(ToggleShuffle);
-                PlaylistShuffleStatus = Seconds(PlaylistShuffleStatus);
-                TogglePlaylistShuffle = Seconds(TogglePlaylistShuffle);
-                AutoVoteStatus = Seconds(AutoVoteStatus);
-                ToggleAutoVote = Seconds(ToggleAutoVote);
-                Token = Seconds(Token);
-                VodCommands = Seconds(VodCommands);
-                ModVodCommands = Seconds(ModVodCommands);
-                CommandHelp = Seconds(CommandHelp);
-            }
         }
 
         public sealed class ForceVoteSkipSettings
@@ -219,61 +202,11 @@ namespace YouTubeVideoPlayer.Twitch
         }
 
         /// <summary>
-        /// Loads the settings; returns <c>null</c> if the file is missing or cannot be read. A file of an older layout is
-        /// migrated and written back (the original is kept as <c>twitchsettings.v&lt;version&gt;.json.bak</c>). Settings the
-        /// file does not have (new ones, or ones the user removed) are added with their defaults
-        /// (<see cref="JsonSettings.AddMissing"/>) and the file is written back too, so it always shows every
-        /// setting. If writing fails, the settings are used anyway and it is tried again on the next start. A file of a
-        /// newer version (a later app) is never written.
+        /// Loads the settings from <c>twitchsettings.json</c> (see <see cref="TwitchSettingsFile.Load"/>); returns
+        /// <c>null</c> if the file is missing, cannot be read or the bot is not set up.
         /// </summary>
         /// <param name="baseDirectory">Folder containing the file; the application folder by default.</param>
-        public static TwitchSettings? Load(string? baseDirectory = null)
-        {
-            var path = Path.Combine(baseDirectory ?? AppDomain.CurrentDomain.BaseDirectory, FileName);
-            try
-            {
-                var text = JsonFile.ReadText(path);
-                if (text == null)
-                {
-                    Logger.Log($"No {FileName} found; the Twitch bot is disabled.");
-                    return null;
-                }
-
-                if (JToken.Parse(text) is not JObject json)
-                {
-                    Logger.Log($"{FileName} does not contain a JSON object; the Twitch bot is disabled.");
-                    return null;
-                }
-
-                var (migrated, fromVersion) = TwitchSettingsMigration.Migrate(json);
-                if (fromVersion > TwitchSettingsMigration.CurrentVersion)
-                {
-                    Logger.Log($"{FileName} has version {fromVersion}, written by a newer version of the app; " +
-                               $"it is read as version {TwitchSettingsMigration.CurrentVersion} and not changed.");
-                }
-                else
-                {
-                    if (fromVersion == TwitchSettingsMigration.CurrentVersion)
-                        migrated = TwitchSettingsMigration.RenamePreReleaseKeys(migrated);
-
-                    var added = new List<string>();
-                    migrated = JsonSettings.AddMissing(migrated, DefaultJson(), added);
-                    if (fromVersion < TwitchSettingsMigration.CurrentVersion)
-                        SaveMigrated(path, migrated, fromVersion, added);
-                    else if (!JToken.DeepEquals(migrated, json))
-                        SaveCompleted(path, migrated, added);
-                }
-
-                var settings = migrated.ToObject<TwitchSettings>(JsonSerializer.CreateDefault()) ?? new TwitchSettings();
-                settings.Normalize();
-                return settings;
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Could not read {FileName}; the Twitch bot is disabled.", ex);
-                return null;
-            }
-        }
+        public static TwitchSettings? Load(string? baseDirectory = null) => TwitchSettingsFile.Load(baseDirectory);
 
         /// <summary>
         /// Every setting with its default, in the order of the file (the example file has the same): what
@@ -285,73 +218,17 @@ namespace YouTubeVideoPlayer.Twitch
                 ContractResolver = new CamelCasePropertyNamesContractResolver()
             }));
 
-        /// <summary>Keeps the original next to it and writes the migrated file; a failure is only logged.</summary>
-        private static void SaveMigrated(string path, JObject migrated, int fromVersion, IReadOnlyList<string> added)
-        {
-            var target = $"version {TwitchSettingsMigration.CurrentVersion}";
-            try
-            {
-                var backup = BackupPath(path, fromVersion);
-                File.Copy(path, backup); // the original bytes
-                JsonFile.WriteAtomic(path, migrated);
-                Logger.Log($"Migrated {FileName} from version {fromVersion} to {target}; the old file is kept as {Path.GetFileName(backup)}." +
-                           Added(added));
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Could not write {FileName} migrated to {target}; the migrated settings are used for now, " +
-                           "and the migration is tried again on the next start.", ex);
-                DeleteTemporaryFile(path);
-            }
-        }
-
-        /// <summary>Writes a current file back with the settings it did not have; a failure is only logged.</summary>
-        private static void SaveCompleted(string path, JObject completed, IReadOnlyList<string> added)
-        {
-            try
-            {
-                JsonFile.WriteAtomic(path, completed);
-                Logger.Log($"Wrote {FileName} with every setting." + Added(added));
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Could not add the missing settings to {FileName}; their defaults are used for now, " +
-                           "and they are added on the next start.", ex);
-                DeleteTemporaryFile(path);
-            }
-        }
-
-        private static string Added(IReadOnlyList<string> added) =>
-            added.Count == 0 ? string.Empty : $" Added with their defaults: {string.Join(", ", added)}.";
-
-        private static void DeleteTemporaryFile(string path)
-        {
-            try
-            {
-                File.Delete(path + ".tmp"); // what WriteAtomic may have left behind
-            }
-            catch (Exception)
-            {
-                // nothing more to do
-            }
-        }
-
-        /// <summary><c>twitchsettings.v1.json.bak</c>, or with a time if that exists already (an earlier backup is never replaced).</summary>
-        private static string BackupPath(string path, int fromVersion)
-        {
-            var directory = Path.GetDirectoryName(path) ?? string.Empty;
-            var name = Path.GetFileNameWithoutExtension(path);
-            var backup = Path.Combine(directory, $"{name}.v{fromVersion}.json.bak");
-            return File.Exists(backup)
-                ? Path.Combine(directory, $"{name}.v{fromVersion}-{DateTime.Now:yyyyMMdd-HHmmss}.json.bak")
-                : backup;
-        }
-
         /// <summary>A channel name as Twitch uses it: trimmed, without <c>#</c>, in lower case.</summary>
         private static string ChannelName(string? name) => (name ?? string.Empty).Trim().TrimStart('#').ToLowerInvariant();
 
-        /// <summary>Trims the names, fills sections that the file set to <c>null</c>, and keeps every number in its range.</summary>
-        private void Normalize()
+        /// <summary>Seconds of a command cooldown: 0 (off) to an hour.</summary>
+        private static int CooldownSeconds(int value) => Math.Clamp(value, 0, 3600);
+
+        /// <summary>
+        /// Trims the names, fills sections that the file set to <c>null</c>, and keeps every number in its range. The one
+        /// place where the ranges of the settings are enforced.
+        /// </summary>
+        internal void Normalize()
         {
             SignIn ??= new();
             CommandCooldownSeconds ??= new();
@@ -373,13 +250,29 @@ namespace YouTubeVideoPlayer.Twitch
                 .Where(u => u.Length > 0)
                 .ToList();
 
-            CommandCooldownSeconds.Clamp();
-            ForceVoteSkip.DurationSeconds = Math.Clamp(ForceVoteSkip.DurationSeconds, 15, 1800);
-            Revote.DurationSeconds = Math.Clamp(Revote.DurationSeconds, 15, 600);
+            var cooldowns = CommandCooldownSeconds;
+            cooldowns.PlaybackControl = CooldownSeconds(cooldowns.PlaybackControl);
+            cooldowns.Current = CooldownSeconds(cooldowns.Current);
+            cooldowns.Playlist = CooldownSeconds(cooldowns.Playlist);
+            cooldowns.VoteSkip = CooldownSeconds(cooldowns.VoteSkip);
+            cooldowns.VoteInfo = Math.Clamp(cooldowns.VoteInfo, 30, 3600);
+            cooldowns.ShuffleStatus = CooldownSeconds(cooldowns.ShuffleStatus);
+            cooldowns.ToggleShuffle = CooldownSeconds(cooldowns.ToggleShuffle);
+            cooldowns.PlaylistShuffleStatus = CooldownSeconds(cooldowns.PlaylistShuffleStatus);
+            cooldowns.TogglePlaylistShuffle = CooldownSeconds(cooldowns.TogglePlaylistShuffle);
+            cooldowns.AutoVoteStatus = CooldownSeconds(cooldowns.AutoVoteStatus);
+            cooldowns.ToggleAutoVote = CooldownSeconds(cooldowns.ToggleAutoVote);
+            cooldowns.Token = CooldownSeconds(cooldowns.Token);
+            cooldowns.VodCommands = CooldownSeconds(cooldowns.VodCommands);
+            cooldowns.ModVodCommands = CooldownSeconds(cooldowns.ModVodCommands);
+            cooldowns.CommandHelp = CooldownSeconds(cooldowns.CommandHelp);
+
+            ForceVoteSkip.DurationSeconds = Math.Clamp(ForceVoteSkip.DurationSeconds, MinVoteSeconds, 1800);
+            Revote.DurationSeconds = Math.Clamp(Revote.DurationSeconds, MinVoteSeconds, 600);
             AutoVote.LeadTimeSeconds = Math.Clamp(AutoVote.LeadTimeSeconds, 60, 3600);
-            AutoVote.DurationSeconds = Math.Clamp(AutoVote.DurationSeconds, 15, 1800);
-            VoteSkip.DurationSeconds = Math.Clamp(VoteSkip.DurationSeconds, 15, 600);
-            VoteSkip.NextVideoVoteDurationSeconds = Math.Clamp(VoteSkip.NextVideoVoteDurationSeconds, 15, 1800);
+            AutoVote.DurationSeconds = Math.Clamp(AutoVote.DurationSeconds, MinVoteSeconds, 1800);
+            VoteSkip.DurationSeconds = Math.Clamp(VoteSkip.DurationSeconds, MinVoteSeconds, 600);
+            VoteSkip.NextVideoVoteDurationSeconds = Math.Clamp(VoteSkip.NextVideoVoteDurationSeconds, MinVoteSeconds, 1800);
             VoteSkip.RequiredPercent = Math.Clamp(VoteSkip.RequiredPercent, 1, 100);
             VoteSkip.CooldownMinutes = Math.Clamp(VoteSkip.CooldownMinutes, 1, 1440);
             ChatterAverage.WindowMinutes = Math.Clamp(ChatterAverage.WindowMinutes, 5, 1440);

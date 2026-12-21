@@ -30,7 +30,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         public static readonly TimeSpan MessageDelay = TimeSpan.FromSeconds(2);
 
         /// <summary>The shortest vote that is worth running (same lower bound as the setting).</summary>
-        public static readonly TimeSpan MinimumDuration = TimeSpan.FromSeconds(15);
+        public static readonly TimeSpan MinimumDuration = TimeSpan.FromSeconds(TwitchSettings.MinVoteSeconds);
 
         /// <summary>How long posting the rules and all options takes; the countdown starts after that.</summary>
         public static TimeSpan AnnouncementDuration => MessageDelay * OptionCount;
