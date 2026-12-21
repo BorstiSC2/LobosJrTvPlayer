@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,16 +8,16 @@ using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.Playback;
 using YouTubeVideoPlayer.Playlists;
 using YouTubeVideoPlayer.Twitch;
-using YouTubeVideoPlayer.Twitch.Auth;
-using YouTubeVideoPlayer.Twitch.Commands;
-using YouTubeVideoPlayer.Twitch.Voting;
 using YouTubeVideoPlayer.UI;
 using YouTubeVideoPlayer.YouTube;
 using YouTubeVideoPlayer.YouTube.YtDlp;
 
 namespace YouTubeVideoPlayer
 {
-    /// <summary>Composition root: creates the managers, wires them together and disposes them on exit.</summary>
+    /// <summary>
+    /// Composition root: creates the managers, wires them together and disposes them on exit. The Twitch bot's parts are
+    /// put together by <see cref="TwitchFeatures"/>, its chat commands by <see cref="Twitch.Commands.ChatCommandCatalog"/>.
+    /// </summary>
     internal static class Program
     {
         [STAThread]
@@ -34,14 +33,9 @@ namespace YouTubeVideoPlayer
             // The managers capture the UI context when they are created, so install it before creating them.
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
 
-            // Prototype: "YouTubeVideoPlayer.exe --youtube-signin" opens only the YouTube sign-in window (no player, no
-            // Twitch bot), and leaves the log of a player that may be running as it is.
-            if (args.Any(a => a.Equals("--youtube-signin", StringComparison.OrdinalIgnoreCase)))
+            if (YouTubeSignInMode.IsRequested(args))
             {
-                var settings = AppSettings.Load();
-                var ytDlpPath = YtDlpLocator.Find(settings.YouTube.YtDlp.Path, AppDomain.CurrentDomain.BaseDirectory);
-                Logger.Log("YouTube sign-in window opened (--youtube-signin).");
-                Application.Run(new YouTubeSignInDialog(ytDlpPath));
+                YouTubeSignInMode.Run();
                 return;
             }
 
@@ -82,111 +76,14 @@ namespace YouTubeVideoPlayer
             // When the "now playing" card is up: at every video start, every 10 minutes, and on !current.
             using var nowPlaying = new NowPlayingSchedule(playback);
             using var avatars = AvatarSet.Load();
+            var twitch = TwitchFeatures.Create(TwitchSettings.Load(), playback, playlists, youtube, nowPlaying.Show);
 
-            var twitchSettings = TwitchSettings.Load();
-            var twitchTokens = twitchSettings is { IsComplete: true, UsesAppSignIn: true }
-                ? new TwitchTokenManager(new TwitchAuthClient(twitchSettings.SignIn.ClientId), new TwitchTokenStore())
-                : null;
-            var twitch = twitchSettings is { IsComplete: true } ? new TwitchChatService(twitchSettings, twitchTokens) : null;
-            SkipVoteManager? votes = null;
-            ChatCommandManager? commands = null;
-            AutoVoteManager? autoVote = null;
-            ChatActivityTracker? chatters = null;
-            VoteSkipManager? voteSkip = null;
-            VoteRegistry? voteRegistry = null;
-            PlaylistAnnouncer? announcer = null;
-            TwitchStreamClient? streams = null;
-            MainChannelWatcher? mainChannel = null;
-            if (twitch != null)
-            {
-                votes = new SkipVoteManager(
-                    twitch,
-                    playback,
-                    playlists,
-                    youtube,
-                    TimeSpan.FromSeconds(twitchSettings!.ForceVoteSkip.DurationSeconds),
-                    SkipVoteManager.OptionCount)
-                {
-                    RevoteDuration = TimeSpan.FromSeconds(twitchSettings.Revote.DurationSeconds)
-                };
-                chatters = new ChatActivityTracker(
-                    twitch,
-                    TimeSpan.FromMinutes(twitchSettings.ChatterAverage.WindowMinutes),
-                    TimeSpan.FromMinutes(twitchSettings.ChatterAverage.BucketMinutes));
-                var chatterAverage = chatters;
-                voteSkip = new VoteSkipManager(
-                    twitch,
-                    playback,
-                    votes,
-                    () => chatterAverage.AverageUniqueChatters,
-                    TimeSpan.FromSeconds(twitchSettings.VoteSkip.DurationSeconds),
-                    TimeSpan.FromMinutes(twitchSettings.VoteSkip.CooldownMinutes),
-                    twitchSettings.VoteSkip.RequiredPercent)
-                {
-                    NextVideoVoteDuration = TimeSpan.FromSeconds(twitchSettings.VoteSkip.NextVideoVoteDurationSeconds)
-                };
-                var runningVoteSkip = voteSkip;
-                voteRegistry = new VoteRegistry(votes, voteSkip);
-                autoVote = new AutoVoteManager(
-                    twitch,
-                    playback,
-                    votes,
-                    leadTime: TimeSpan.FromSeconds(twitchSettings.AutoVote.LeadTimeSeconds),
-                    isOtherVoteRunning: () => runningVoteSkip.IsRunning,
-                    voteDuration: TimeSpan.FromSeconds(twitchSettings.AutoVote.DurationSeconds));
-                announcer = new PlaylistAnnouncer(twitch, playlists, playback);
-
-                // The main channel is only watched through the Twitch API; the bot stays in the VOD chat.
-                if (twitchSettings.MainChannel.Length > 0)
-                {
-                    streams = new TwitchStreamClient(TwitchStreamClient.CredentialsFor(twitchSettings, twitchTokens));
-                    mainChannel = new MainChannelWatcher(twitch, streams, twitchSettings.MainChannel);
-                    mainChannel.Start();
-                }
-
-                var cooldowns = twitchSettings.CommandCooldownSeconds;
-                static TimeSpan Cooldown(int seconds) => TimeSpan.FromSeconds(seconds);
-
-                commands = new ChatCommandManager(
-                    twitch,
-                    new IChatCommand[]
-                    {
-                        new CurrentCommand(playback, Cooldown(cooldowns.Current), nowPlaying.Show),
-                        new ForceSkipCommand(playback, Cooldown(cooldowns.PlaybackControl)),
-                        new ReloadCommand(playback, Cooldown(cooldowns.PlaybackControl)),
-                        new PlayCommand(playback, Cooldown(cooldowns.PlaybackControl)),
-                        new PauseCommand(playback, Cooldown(cooldowns.PlaybackControl)),
-                        new ShuffleStatusCommand(playlists, Cooldown(cooldowns.ShuffleStatus)),
-                        new ToggleShuffleCommand(playlists, Cooldown(cooldowns.ToggleShuffle)),
-                        new PlaylistCommand(playlists, Cooldown(cooldowns.Playlist)),
-                        new SkipPlaylistCommand(playlists, Cooldown(cooldowns.PlaybackControl)),
-                        new PlaylistShuffleStatusCommand(playlists, Cooldown(cooldowns.PlaylistShuffleStatus)),
-                        new TogglePlaylistShuffleCommand(playlists, Cooldown(cooldowns.TogglePlaylistShuffle)),
-                        new AutoVoteStatusCommand(autoVote, Cooldown(cooldowns.AutoVoteStatus)),
-                        new ToggleAutoVoteCommand(autoVote, Cooldown(cooldowns.ToggleAutoVote)),
-                        new TokenCommand(twitchTokens, Cooldown(cooldowns.Token)),
-                        // The two lists and the help read the registered commands when they run, so new commands appear without changes here.
-                        new VodCommandsCommand(() => commands!.Commands, Cooldown(cooldowns.VodCommands)),
-                        new ModVodCommandsCommand(() => commands!.Commands, Cooldown(cooldowns.ModVodCommands)),
-                        new CommandHelpCommand(() => commands!.Commands, Cooldown(cooldowns.CommandHelp)),
-                        new VoteSkipCommand(voteSkip, Cooldown(cooldowns.VoteSkip)),
-                        new VoteInfoCommand(voteRegistry, Cooldown(cooldowns.VoteInfo)),
-                        new ForceVoteSkipCommand(votes, voteSkip),
-                        new CancelVoteCommand(voteRegistry),
-                        // Ballots: not listed by !vodcommands, the votes name them.
-                        new VoteCommand(votes),
-                        new SkipBallotCommand(voteSkip),
-                        new StayBallotCommand(voteSkip)
-                    },
-                    twitchSettings.PrivilegedUsers);
-            }
-
-            using var coordinator = new AppCoordinator(playback, playlists, playlists, twitch);
+            using var coordinator = new AppCoordinator(playback, playlists, playlists, twitch?.Chat);
             using var swapScheduler = new PlaylistSwapScheduler(
                 playlists,
                 playback,
-                voteRegistry == null ? null : () => voteRegistry.IsAnyRunning,
-                autoVoteLeadTime: autoVote?.LeadTime);
+                twitch == null ? null : () => twitch.VoteRegistry.IsAnyRunning,
+                autoVoteLeadTime: twitch?.AutoVote.LeadTime);
 
             try
             {
@@ -195,15 +92,15 @@ namespace YouTubeVideoPlayer
                     playlists,
                     coordinator,
                     player.MediaPlayer,
-                    twitch,
-                    twitchTokens,
-                    twitchSettings?.SignIn.BotLogin ?? string.Empty,
-                    autoVote,
-                    voteRegistry?.Displays,
+                    twitch?.Chat,
+                    twitch?.Tokens,
+                    twitch?.BotLogin ?? string.Empty,
+                    twitch?.AutoVote,
+                    twitch?.VoteRegistry.Displays,
                     nowPlaying,
                     avatars,
                     youtubeBackends is { OffersSignIn: true, YtDlpRunner: { } signInYtDlp }
-                        ? reason => new YouTubeSignInDialog(signInYtDlp.ExecutablePath, reason: reason)
+                        ? reason => new YouTubeSignInDialog(YouTubeSignInMode.TestLookup(signInYtDlp.ExecutablePath), reason: reason)
                         : null);
 
                 // YouTube asked yt-dlp for a sign-in (the bot check): the sign-in window opens by itself, once.
@@ -225,22 +122,7 @@ namespace YouTubeVideoPlayer
             }
             finally
             {
-                autoVote?.Dispose();
-                announcer?.Dispose();
-                mainChannel?.Dispose();
-                streams?.Dispose();
-                commands?.Dispose();
-                voteSkip?.Dispose();
-                chatters?.Dispose();
-                votes?.Dispose();
-                if (twitch != null)
-                {
-                    // The message loop has ended, so disconnect on the thread pool and don't wait forever.
-                    Task.Run(() => twitch.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(3));
-                }
-
-                twitchTokens?.Dispose();
-
+                twitch?.Dispose();
                 playback.Dispose();
                 player.Dispose();
             }

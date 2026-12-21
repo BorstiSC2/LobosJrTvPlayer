@@ -12,7 +12,6 @@ using Microsoft.Web.WebView2.WinForms;
 using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.YouTube;
 using YouTubeVideoPlayer.YouTube.SignIn;
-using YouTubeVideoPlayer.YouTube.YtDlp;
 
 namespace YouTubeVideoPlayer.UI
 {
@@ -32,7 +31,7 @@ namespace YouTubeVideoPlayer.UI
         /// <summary>The video "Test with yt-dlp" looks up (public and long-standing; the same as in the tests).</summary>
         private const string TestVideoId = "0_twHqFV6Lo";
 
-        private readonly string? _ytDlpPath;
+        private readonly Func<string, IYouTubeService>? _createTestLookup;
         private readonly string? _reason;
         private readonly string _cookiesFile;
         private readonly string _profileFolder;
@@ -44,11 +43,14 @@ namespace YouTubeVideoPlayer.UI
         private bool _signedIn;
         private bool _busy;
 
-        /// <param name="ytDlpPath">yt-dlp.exe for "Test with yt-dlp"; <c>null</c> disables the test.</param>
+        /// <param name="createTestLookup">
+        /// Creates the yt-dlp lookup "Test with yt-dlp" uses, for a cookies file; <c>null</c> (no yt-dlp) disables the test.
+        /// A lookup that is <see cref="IDisposable"/> is disposed after the test.
+        /// </param>
         /// <param name="reason">Why the window opened by itself (YouTube asked for a sign-in); <c>null</c> when opened by hand.</param>
-        public YouTubeSignInDialog(string? ytDlpPath, string? cookiesFile = null, string? profileFolder = null, string? reason = null)
+        public YouTubeSignInDialog(Func<string, IYouTubeService>? createTestLookup, string? cookiesFile = null, string? profileFolder = null, string? reason = null)
         {
-            _ytDlpPath = ytDlpPath;
+            _createTestLookup = createTestLookup;
             _reason = reason;
             _cookiesFile = cookiesFile ?? YouTubeSignIn.CookiesFile;
             _profileFolder = profileFolder ?? YouTubeSignIn.ProfileFolder;
@@ -219,7 +221,7 @@ namespace YouTubeVideoPlayer.UI
 
         private async Task TestWithYtDlpAsync()
         {
-            if (_ytDlpPath == null || _busy)
+            if (_createTestLookup == null || _busy)
                 return;
 
             _busy = true;
@@ -229,7 +231,8 @@ namespace YouTubeVideoPlayer.UI
             string result;
             try
             {
-                using var service = new YtDlpService(new YtDlpProcess(_ytDlpPath), cookiesFile: _cookiesFile);
+                var service = _createTestLookup(_cookiesFile);
+                using var disposable = service as IDisposable;
                 var video = await Task.Run(() => service.ResolveAsync(TestVideoId, CancellationToken.None));
                 result = $"yt-dlp found \"{video.Title}\" with the sign-in in {watch.Elapsed.TotalSeconds:0.0} s " +
                          "(problems with the cookies would be in errorlog.txt as a yt-dlp warning).";
@@ -251,7 +254,7 @@ namespace YouTubeVideoPlayer.UI
         private void UpdateButtons()
         {
             _signOutButton.Enabled = _signedIn && !_busy;
-            _testButton.Enabled = _signedIn && !_busy && _ytDlpPath != null;
+            _testButton.Enabled = _signedIn && !_busy && _createTestLookup != null;
         }
 
         private void SetStatus(string text)
