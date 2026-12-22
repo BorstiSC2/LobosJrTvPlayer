@@ -139,6 +139,7 @@ The bot joins a Twitch channel's chat and reacts to these commands:
 | `!autovote on` / `off` | privileged | Switches Autovote on or off (like the checkbox in the control bar, which follows) and posts the new value |
 | `!vodcommands` | everyone | Lists the commands everyone may use. Built from the registered commands, so new commands appear automatically |
 | `!modvodcommands` | privileged | Lists the commands only moderators, the broadcaster and privileged users may use (also built automatically) |
+| `!commandhelp <name>` | everyone | Explains what a command does (any of them, also `!vote`, `!skip` and `!stay`); without a name it explains how to use it |
 | `!token` | privileged | Tells how long the bot's current access token stays valid (the token itself is never posted) |
 | `!voteskip` | everyone | Asks the chat whether the current video is skipped: a 2-minute vote with `!skip` and `!stay` (see [Vote to skip](#vote-to-skip)) |
 | `!skip` / `!stay` | everyone | Ballots in a running `!voteskip` vote (one per user; voting again replaces it). They do nothing otherwise |
@@ -149,7 +150,7 @@ The bot joins a Twitch channel's chat and reacts to these commands:
 
 **Privileged** means moderators, the broadcaster and the users listed in `privilegedUsers` (see below). Everybody else is ignored silently for these commands.
 
-`!current`, `!forceskip`, `!reload`, `!play`, `!pause`, `!shuffle`, `!playlist`, `!skipplaylist`, `!playlistshuffle`, `!autovote`, `!vodcommands`, `!modvodcommands`, `!voteskip` and `!token` have a short cooldown to stay within Twitch's chat rate limits (`commandCooldownSeconds` in `twitchsettings.json`, see below; `!forceskip`, `!skipplaylist`, `!reload`, `!play` and `!pause` share one). `!vodcommands` does not list the ballots `!vote`, `!skip` and `!stay`; the votes name them.
+`!current`, `!forceskip`, `!reload`, `!play`, `!pause`, `!shuffle`, `!playlist`, `!skipplaylist`, `!playlistshuffle`, `!autovote`, `!vodcommands`, `!modvodcommands`, `!commandhelp`, `!voteskip` and `!token` have a short cooldown to stay within Twitch's chat rate limits (`commandCooldownSeconds` in `twitchsettings.json`, see below; `!forceskip`, `!skipplaylist`, `!reload`, `!play` and `!pause` share one). `!vodcommands` does not list the ballots `!vote`, `!skip` and `!stay`; the votes name them.
 
 The bot also announces itself: it posts a message when it first connects, another one when it is back after a lost connection, and a goodbye when the app closes while it is connected. Renewing the access token (a brief reconnect every few hours) stays silent.
 
