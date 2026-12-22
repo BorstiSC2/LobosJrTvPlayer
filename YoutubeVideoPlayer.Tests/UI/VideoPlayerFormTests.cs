@@ -59,7 +59,8 @@ public class VideoPlayerFormTests
             {
                 Votes = new SkipVoteManager(TestLog.Null, Twitch, Playback, PlaylistManager, Playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time);
                 VoteSkip = new VoteSkipManager(TestLog.Null, 
-                    Twitch, Playback, Votes, () => 1, TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(30), 75, Time);
+                    Twitch, Playback, Votes, () => 1, TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(30),
+                    new ViewerCooldown(TimeSpan.FromMinutes(60), Time), 75, Time);
                 AutoVote = new AutoVoteManager(TestLog.Null, Twitch, Playback, Votes, Time, isOtherVoteRunning: () => VoteSkip.IsRunning);
             }
 

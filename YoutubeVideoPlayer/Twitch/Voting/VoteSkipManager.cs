@@ -12,7 +12,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     /// <c>!skip</c> or <c>!stay</c>. Skipping needs more <c>!skip</c> than <c>!stay</c> and at least a share
     /// (<see cref="Percent"/>) of the average unique chatters (taken when the vote starts). If it succeeds, the regular
     /// vote for the next video (<see cref="SkipVoteManager"/>) starts at once. Whatever the result, <c>!voteskip</c>
-    /// cannot be used for <see cref="Cooldown"/> after it.
+    /// cannot be used for <see cref="Cooldown"/> after it, and not by the viewer who started the vote for longer
+    /// (<see cref="IViewerCooldown"/>).
     /// </summary>
     /// <remarks>
     /// <para>All members must be called on the UI thread (chat commands and player events are delivered there).</para>
@@ -30,6 +31,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         private readonly IPlaybackTransport _playback;
         private readonly INextVideoVote _votes;
         private readonly Func<double> _averageChatters;
+        private readonly IViewerCooldown _starters;
         private readonly TimeProvider _time;
         private VoteSkipSession? _session;
         private DateTimeOffset _cooldownUntil = DateTimeOffset.MinValue;
@@ -37,7 +39,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         /// <param name="averageChatters">The rolling average of unique chatters (<see cref="ChatActivityTracker.AverageUniqueChatters"/>).</param>
         /// <param name="duration">How long the chat can vote.</param>
-        /// <param name="cooldown">How long <c>!voteskip</c> is blocked after a vote with a result.</param>
+        /// <param name="cooldown">How long <c>!voteskip</c> is blocked for everyone after a vote with a result.</param>
+        /// <param name="starterCooldown">How long the viewer who started a vote with a result cannot start another one.</param>
         /// <param name="percent">The share of the average chatters (1-100) that has to vote <c>!skip</c>.</param>
         public VoteSkipManager(
             ILog log,
@@ -47,6 +50,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             Func<double> averageChatters,
             TimeSpan duration,
             TimeSpan cooldown,
+            IViewerCooldown starterCooldown,
             int percent,
             TimeProvider? timeProvider = null)
         {
@@ -57,6 +61,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             _averageChatters = averageChatters;
             Duration = duration;
             Cooldown = cooldown;
+            _starters = starterCooldown;
             Percent = Math.Clamp(percent, 1, 100);
             _time = timeProvider ?? TimeProvider.System;
 
@@ -111,7 +116,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         private void OnDisplayChanged() => DisplayChanged?.Invoke(this, EventArgs.Empty);
 
-        /// <summary>How long <c>!voteskip</c> is still blocked after the last vote with a result; zero if it is not.</summary>
+        /// <summary>How long <c>!voteskip</c> is still blocked for everyone after the last vote with a result; zero if it is not.</summary>
         public TimeSpan CooldownRemaining
         {
             get
@@ -137,7 +142,12 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             if (_votes.IsRunning)
                 return "A vote is already running – !voteinfo shows it.";
 
+            // The longer wait counts: nobody is told to come back at a time at which they are refused again.
             var cooldown = CooldownRemaining;
+            var ownCooldown = _starters.Remaining(startedBy);
+            if (ownCooldown > cooldown)
+                return $"{startedBy.DisplayName}, you can start another !voteskip in {VoteFormat.Wait(ownCooldown)}.";
+
             if (cooldown > TimeSpan.Zero)
                 return $"!voteskip can be used again in {VoteFormat.Wait(cooldown)}.";
 
@@ -146,14 +156,14 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 return "There is no video to skip right now.";
 
             var average = Math.Max(0, _averageChatters());
-            var session = new VoteSkipSession(current, RequiredVotes(average), average, _time.GetUtcNow() + Duration);
+            var session = new VoteSkipSession(startedBy, current, RequiredVotes(average), average, _time.GetUtcNow() + Duration);
             session.Ballots.Cast(startedBy.Key, true); // the starter wants to skip
             _session = session;
             OnDisplayChanged();
             CountdownStarted?.Invoke(this, new VoteCountdownStarted(VoteKind.Skip, Duration, session.EndsAt));
 
             _log.Log($"Vote-skip started by {startedBy.Login} for \"{current.Title}\": needs {session.Required} !skip votes (average {average:0.##} chatters).");
-            VoteCountdown.GuardAsync(() => RunAsync(session, startedBy.DisplayName), () => EndSession(session))
+            VoteCountdown.GuardAsync(() => RunAsync(session), () => EndSession(session))
                 .FireAndForget(_log, "The vote-skip failed.");
             return null;
         }
@@ -197,13 +207,13 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                    $"{VoteFormat.TimeLeft(session.EndsAt - _time.GetUtcNow())} left.";
         }
 
-        private async Task RunAsync(VoteSkipSession session, string starter)
+        private async Task RunAsync(VoteSkipSession session)
         {
             var token = session.Cancellation.Token;
             var title = VoteFormat.Shorten(session.Video.Title);
 
             await SendAsync(
-                $"{starter} wants to skip \"{title}\"! Type !skip or !stay. Skipping needs more !skip than !stay and at least " +
+                $"{session.StartedBy.DisplayName} wants to skip \"{title}\"! Type !skip or !stay. Skipping needs more !skip than !stay and at least " +
                 $"{Votes(session.Required)} ({Percent}% of ~{session.Average.ToString("0.#", CultureInfo.InvariantCulture)} recent chatters). " +
                 $"Voting ends in {VoteFormat.Duration(Duration)}.");
 
@@ -224,6 +234,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             session.Decided = true; // no more ballots
             _cooldownUntil = _time.GetUtcNow() + Cooldown;
+            _starters.Start(session.StartedBy);
             var (skip, stay) = session.Count();
             Ended?.Invoke(this, new VoteEnded(VoteKind.Skip, skip > stay && skip >= session.Required));
 
@@ -313,13 +324,17 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         private sealed class VoteSkipSession
         {
-            public VoteSkipSession(NowPlaying video, int required, double average, DateTimeOffset endsAt)
+            public VoteSkipSession(ChatUser startedBy, NowPlaying video, int required, double average, DateTimeOffset endsAt)
             {
+                StartedBy = startedBy;
                 Video = video;
                 Required = required;
                 Average = average;
                 EndsAt = endsAt;
             }
+
+            /// <summary>The viewer who typed <c>!voteskip</c>.</summary>
+            public ChatUser StartedBy { get; }
 
             /// <summary>The video the vote is about.</summary>
             public NowPlaying Video { get; }
