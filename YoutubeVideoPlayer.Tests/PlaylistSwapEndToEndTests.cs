@@ -89,7 +89,7 @@ public class PlaylistSwapEndToEndTests
         await StepUntilAsync(() => manager.SelectedKey == IdB, TimeSpan.FromSeconds(5), 20, "Beta should take over before the end");
         Assert.True(playback.Length - playback.Position > autoVote.LeadTime);
         Assert.Equal(new[] { first }, Played()); // not skipped
-        Assert.DoesNotContain(sent, m => m.StartsWith("New Playlist"));
+        Assert.DoesNotContain(sent, m => m.StartsWith("New playlist"));
 
         // 400 seconds before the end the autovote starts: its options come from Beta.
         await StepUntilAsync(() => votes.IsRunning, TimeSpan.FromSeconds(5), 20, "the autovote should start");
@@ -108,7 +108,7 @@ public class PlaylistSwapEndToEndTests
         await StepUntilAsync(() => Played().Count == 2, TimeSpan.FromSeconds(1), 5, "the winner should play");
 
         Assert.StartsWith("b", Played()[1]);
-        Assert.Equal("New Playlist has begun: Beta", sent.Last());
-        Assert.Single(sent, m => m.StartsWith("New Playlist"));
+        Assert.Equal("New playlist: \"Beta\"", sent.Last());
+        Assert.Single(sent, m => m.StartsWith("New playlist"));
     });
 }

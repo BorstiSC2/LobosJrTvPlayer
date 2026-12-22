@@ -98,7 +98,7 @@ Below the list in the **Playlists** dialog, the switch **Swap playlists automati
 - While the app is paused before the first **Play**, the next playlist takes over at once and its first video is prepared.
 - The interval counts from the **last change**: an automatic swap, a switch by hand (**Switch to playlist**, `!skipplaylist`), or a change of the setting (turning it on or off, another interval). Switching the random order does not start it over, since it does not change when the swap happens; chat can ask for it with `!playlistshuffle` and moderators can switch it with `!playlistshuffle on` / `off`. The setting and the time of the last change are saved in `playlists.json`, so a restart does not reset the interval; a swap that fell due while the app was closed happens right after the next start.
 - It needs at least two playlists; removing playlists until only one is left turns it off.
-- When the first video of the new playlist starts and the Twitch bot is connected, the bot posts `New Playlist has begun: <name>` – after an automatic swap as well as after a switch by hand or `!skipplaylist`.
+- When the first video of the new playlist starts and the Twitch bot is connected, the bot posts `New playlist: "<name>"` (or `Now playing a mix of all playlists.`) – after an automatic swap as well as after a switch by hand or `!skipplaylist`.
 
 ### Random or in order
 
@@ -132,7 +132,7 @@ The bot joins a Twitch channel's chat and reacts to these commands:
 | `!shuffle` | everyone | Tells whether the current playlist is shuffled (random order) or plays in playlist order |
 | `!shuffle on` / `off` | privileged | Sets the current playlist to random or playlist order, saves it and posts the new status |
 | `!playlist` | everyone | Replies `Current playlist: "<name>" (shuffled)` or `(in playlist order)`: the playlist the current video is from, also while all playlists are combined |
-| `!skipplaylist` | privileged | Switches to the next playlist now (the current video is skipped); the bot then announces `New Playlist has begun: <name>` |
+| `!skipplaylist` | privileged | Switches to the next playlist now (the current video is skipped); the bot then announces `New playlist: "<name>"` |
 | `!playlistshuffle` | everyone | Tells whether the next playlist is picked at random or the playlists take turns in the order of the list |
 | `!playlistshuffle on` / `off` | privileged | Sets a random next playlist or the order of the list (like the switch in the playlist dialog) and posts the new value |
 | `!autovote` | everyone | Tells whether Autovote is on (a vote for the next video starts by itself 400 seconds, or `autoVote.leadTimeSeconds`, before a video ends) |
@@ -140,9 +140,9 @@ The bot joins a Twitch channel's chat and reacts to these commands:
 | `!vodcommands` | everyone | Lists the commands everyone may use. Built from the registered commands, so new commands appear automatically |
 | `!modvodcommands` | privileged | Lists the commands only moderators, the broadcaster and privileged users may use (also built automatically) |
 | `!token` | privileged | Tells how long the bot's current access token stays valid (the token itself is never posted) |
-| `!voteskip` | everyone | Asks the chat whether the current video is skipped: a 1-minute vote with `!skip` and `!stay` (see [Vote to skip](#vote-to-skip)) |
+| `!voteskip` | everyone | Asks the chat whether the current video is skipped: a 2-minute vote with `!skip` and `!stay` (see [Vote to skip](#vote-to-skip)) |
 | `!skip` / `!stay` | everyone | Ballots in a running `!voteskip` vote (one per user; voting again replaces it). They do nothing otherwise |
-| `!voteinfo` | everyone | Tells whether a vote is running and repeats it: the options and the time left, or the `!skip` / `!stay` standing (cooldown 30 seconds, `commandCooldownSeconds.voteInfo`) |
+| `!voteinfo` | everyone | Tells whether a vote is running and repeats it: the options, or what skipping needs, who is in the lead and the time left (cooldown 30 seconds, `commandCooldownSeconds.voteInfo`) |
 | `!forcevoteskip` | privileged | Starts a vote: the bot posts 3 videos from the current playlist (random ones, or the next episodes if it plays in order); 2 minutes after the last option the winner plays |
 | `!vote <n>` | everyone | Votes for option *n* of the running vote (one vote per user; voting again replaces it) |
 | `!cancelvote` | privileged | Cancels the running vote (a `!voteskip` vote too); the current video keeps playing |

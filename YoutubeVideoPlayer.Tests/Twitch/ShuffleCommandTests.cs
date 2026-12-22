@@ -53,17 +53,15 @@ public class ShuffleCommandTests
     }
 
     [Theory]
-    [InlineData("!shuffle")]
-    [InlineData("!shuffle on")]
-    [InlineData("!shuffle off")]
-    public async Task ForAllPlaylistsCombined_ChangesNothing_AndExplainsWhy(string text)
+    [InlineData("!shuffle", "All playlists are mixed, so the videos play in random order.")]
+    [InlineData("!shuffle on", "All playlists are mixed, so the videos always play in random order. Select a single playlist in the app to change that.")]
+    [InlineData("!shuffle off", "All playlists are mixed, so the videos always play in random order. Select a single playlist in the app to change that.")]
+    public async Task ForAllPlaylistsCombined_ChangesNothing_AndTellsOnlyAModeratorWhereToChangeIt(string text, string expected)
     {
         var control = Control(true, title: null, canChange: false);
 
-        var reply = await RunAsync(control, text);
-
+        Assert.Equal(expected, await RunAsync(control, text));
         control.DidNotReceiveWithAnyArgs().SetShuffled(default);
-        Assert.Equal("All playlists are combined and always play in random order. Select a single playlist to change the order.", reply);
     }
 
     [Fact]

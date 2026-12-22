@@ -10,9 +10,6 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// </summary>
     public sealed class ShuffleCommand : SwitchCommand
     {
-        private const string AllPlaylists =
-            "All playlists are combined and always play in random order. Select a single playlist to change the order.";
-
         private readonly IShuffleControl _shuffle;
 
         public ShuffleCommand(ILog log, IShuffleControl shuffle, TimeSpan cooldown) : base(log, cooldown)
@@ -27,7 +24,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 
         protected override bool IsOn => _shuffle.IsShuffled;
 
-        protected override string? Obstacle => _shuffle.CanChangeShuffle ? null : AllPlaylists;
+        protected override string? Obstacle => _shuffle.CanChangeShuffle
+            ? null
+            : "All playlists are mixed, so the videos always play in random order. Select a single playlist in the app to change that.";
 
         protected override string FailedReply => "The shuffle setting could not be changed.";
 
@@ -36,7 +35,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         protected override string Describe(string now)
         {
             if (!_shuffle.CanChangeShuffle)
-                return AllPlaylists;
+                return "All playlists are mixed, so the videos play in random order.";
 
             var playlist = string.IsNullOrWhiteSpace(_shuffle.PlaylistTitle) ? "the current playlist" : $"\"{_shuffle.PlaylistTitle}\"";
             return _shuffle.IsShuffled

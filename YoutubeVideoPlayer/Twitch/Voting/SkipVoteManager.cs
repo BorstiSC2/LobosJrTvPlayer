@@ -144,7 +144,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             StartCoreAsync(startedBy, afterCurrent: false, duration ?? _duration);
 
         /// <summary>
-        /// What <c>!voteinfo</c> says about the running vote: its options and the time left; <c>null</c> without a vote.
+        /// What <c>!voteinfo</c> says about the running vote: its options, who leads and the time left; <c>null</c> without a vote.
         /// </summary>
         public string? DescribeForChat()
         {
@@ -155,11 +155,11 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             if (session.Options.Count == 0)
                 return "A vote for the next video is being prepared.";
 
-            var options = string.Join(", ", session.Options.Select((o, i) => $"{i + 1}) {VoteFormat.Shorten(o.Title)}"));
-            var left = session.EndsAt is { } endsAt
+            var ends = session.EndsAt is { } endsAt
                 ? $"{VoteFormat.TimeLeft(endsAt - _time.GetUtcNow())} left."
                 : $"Voting ends {VoteFormat.Duration(session.Duration)} after the last option.";
-            return $"{Headline(session)} {options} – vote with !vote 1-{session.Options.Count}. {left}";
+            return NextVideoVoteMessages.Info(
+                Headline(session), session.Options.Select(o => o.Title).ToList(), session.Leaders().Select(o => o.Title).ToList(), ends);
         }
 
         /// <summary>

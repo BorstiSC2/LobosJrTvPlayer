@@ -20,7 +20,7 @@ namespace YouTubeVideoPlayer.AudioCues.Sources
 
         public event EventHandler<CueOccurrence>? Occurred;
 
-        private void OnBegan(object? sender, string title) =>
+        private void OnBegan(object? sender, string? title) =>
             Occurred?.Invoke(this, new CueOccurrence(CueEvent.PlaylistChanged, CuePhase.Start, new object(), _time.GetUtcNow()));
 
         public void Dispose()

@@ -135,7 +135,7 @@ public class PlaylistCommandTests
         var reply = await new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
 
         await playlistSwitch.Received(1).SwitchToNextPlaylistAsync();
-        Assert.Null(reply); // "New Playlist has begun: Beta" follows when its first video starts
+        Assert.Null(reply); // the announcement of the new playlist follows when its first video starts
     }
 
     [Fact]

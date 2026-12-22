@@ -196,9 +196,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 return $"The chat voted to skip \"{VoteFormat.Shorten(session.Video.Title)}\" – the vote for the next video is starting.";
 
             var (skip, stay) = session.Count();
-            return $"Vote to skip \"{VoteFormat.Shorten(session.Video.Title)}\": !skip {skip}, !stay {stay} – skipping needs " +
-                   $"{VoteSkipMessages.Votes(session.Required)} and more !skip than !stay. " +
-                   $"{VoteFormat.TimeLeft(session.EndsAt - _time.GetUtcNow())} left.";
+            return VoteSkipMessages.Info(session.Video.Title, skip, stay, session.Required, session.EndsAt - _time.GetUtcNow());
         }
 
         private async Task RunAsync(VoteSkipSession session)

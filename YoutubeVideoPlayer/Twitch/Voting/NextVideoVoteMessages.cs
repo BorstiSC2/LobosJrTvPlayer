@@ -18,6 +18,15 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         public static string HalfwayReminder(TimeSpan left, IReadOnlyList<string> leaders, int optionCount) =>
             $"{VoteFormat.Duration(left)} left! {Standing(leaders)} – vote with !vote 1-{optionCount}.";
 
+        /// <summary>What <c>!voteinfo</c> says while the vote runs: the options, who leads and the time left.</summary>
+        /// <param name="headline">Which video the vote is about.</param>
+        /// <param name="options">The titles of the options, in their order.</param>
+        /// <param name="leaders">As for the halfway reminder; cut off here, because the options are named already.</param>
+        /// <param name="ends">When the vote ends, as a sentence.</param>
+        public static string Info(string headline, IReadOnlyList<string> options, IReadOnlyList<string> leaders, string ends) =>
+            $"{headline} {string.Join(", ", options.Select((title, i) => $"{i + 1}) {VoteFormat.Shorten(title)}"))}. " +
+            $"{Standing(leaders.Select(VoteFormat.Shorten).ToList())} – vote with !vote 1-{options.Count}. {ends}";
+
         public static string NobodyVoted(string pick, bool afterCurrent) =>
             $"Nobody voted – randomly picked: \"{VoteFormat.Shorten(pick)}\"! {Plays(afterCurrent)}";
 
