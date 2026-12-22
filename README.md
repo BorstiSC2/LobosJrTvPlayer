@@ -157,7 +157,7 @@ The bot also announces itself: it posts a message when it first connects, anothe
 
 - The bot first posts a message with the rules, then one message per option (`1) <title> – vote with !vote 1`), two seconds apart. Three videos are offered: random ones from a shuffled playlist, or the next three episodes in order (starting over after the last one). A playlist with fewer other videos offers only those, and at least two are needed.
 - Voting is open from the very first message, but the countdown only starts once the last option has been posted.
-- While the vote runs, the current video keeps playing. Halfway through, the bot posts the current standings.
+- While the vote runs, the current video keeps playing. Halfway through, the bot names the video in the lead (or the ones tied for it) by its full title.
 - When the time is up, the option with the most votes plays. A tie is broken randomly, and if nobody voted, one of the options is picked randomly. The bot announces the result in chat.
 - The options never include the video that is currently playing. Unavailable videos are replaced automatically.
 - Only one vote can run at a time.
@@ -168,7 +168,7 @@ The bot also announces itself: it posts a message when it first connects, anothe
 
 Any viewer can ask the chat to skip the current video with `!voteskip`:
 
-- The bot announces a vote of 2 minutes (`voteSkip.durationSeconds`): type `!skip` or `!stay`. The viewer who started it counts as `!skip`. Every user has one ballot; voting again replaces it. Halfway through, the bot posts the standing.
+- The bot announces a vote of 2 minutes (`voteSkip.durationSeconds`): type `!skip` or `!stay`. The viewer who started it counts as `!skip`. Every user has one ballot; voting again replaces it. Halfway through, the bot says whether `!skip` or `!stay` is in the lead.
 - Skipping needs **more `!skip` than `!stay`** and **at least 65 % (`voteSkip.requiredPercent`) of the recent chatters** as `!skip` votes, rounded up and always at least 2, so nobody can skip a video alone (not even in an empty chat). The announcement says how many that is. "Recent chatters" is a rolling average: the bot counts the different users who wrote anything in chat per 5 minutes (`chatterAverage.bucketMinutes`) and averages these counts over the last 60 minutes (`chatterAverage.windowMinutes`). Periods nobody wrote in count as zero; the time before the app started does not count. The number is taken when the vote starts.
 - If skipping wins, the regular vote for the next video (the 3 options, as with `!forcevoteskip`) starts at once; it runs 2 minutes (`voteSkip.nextVideoVoteDurationSeconds`). If that vote cannot start (too few videos), the video is skipped directly.
 - If the chat stays (or `!skip` won without enough votes, or it is a tie), the video keeps playing.

@@ -257,7 +257,7 @@ public class SkipVoteManagerTests
 
         await setup.FinishAsync(TimeSpan.FromSeconds(30));
 
-        Assert.StartsWith("Tie between 1), 2)", setup.Sent.Last());
+        Assert.StartsWith("It's a tie! Randomly picked: \"Title ", setup.Sent.Last());
         Assert.EndsWith("It plays after the current video.", setup.Sent.Last());
     });
 
@@ -555,7 +555,7 @@ public class SkipVoteManagerTests
         setup.Vote("emil", "2");
         await setup.FinishAsync();
 
-        Assert.StartsWith($"Tie between 1), 3) with 2 votes each {Dash} randomly picked: \"Title ", setup.Sent.Last());
+        Assert.StartsWith("It's a tie! Randomly picked: \"Title ", setup.Sent.Last());
         Assert.Contains(setup.PlayedVideo(), new[] { "a", "c" });
         Assert.Contains($"\"Title {setup.PlayedVideo()}\"! Playing it now.", setup.Sent.Last());
     });
@@ -588,7 +588,7 @@ public class SkipVoteManagerTests
     });
 
     [Fact]
-    public void HalfwayReminder_ShowsTheStandings() => UiContext.Run(async () =>
+    public void HalfwayReminder_NamesTheVideoInTheLead() => UiContext.Run(async () =>
     {
         using var setup = new Setup();
         await setup.StartAsync();
@@ -598,8 +598,21 @@ public class SkipVoteManagerTests
 
         await setup.FinishAsync(TimeSpan.FromMinutes(1));
 
-        Assert.Equal($"1 minute left! Current standings: 2) 2 votes, 1) 1 vote {Dash} vote with !vote 1-3.", setup.Sent.Last());
+        Assert.Equal($"1 minute left! In the lead: \"Title b\" {Dash} vote with !vote 1-3.", setup.Sent.Last());
         Assert.True(setup.Manager.IsRunning);
+    });
+
+    [Fact]
+    public void HalfwayReminder_NamesAllVideosTiedForTheLead() => UiContext.Run(async () =>
+    {
+        using var setup = new Setup();
+        await setup.StartAsync();
+        setup.Vote("anna", "3");
+        setup.Vote("ben", "1");
+
+        await setup.FinishAsync(TimeSpan.FromMinutes(1));
+
+        Assert.Equal($"1 minute left! Tied for the lead: \"Title a\" and \"Title c\" {Dash} vote with !vote 1-3.", setup.Sent.Last());
     });
 
     [Fact]

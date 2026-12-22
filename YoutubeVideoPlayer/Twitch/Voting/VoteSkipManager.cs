@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using YouTubeVideoPlayer.Infrastructure;
@@ -151,7 +150,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 return "There is no video to skip right now.";
 
             var average = Math.Max(0, _averageChatters());
-            var session = new VoteSkipSession(startedBy, current, _quorum.RequiredVotes(average), average, _time.GetUtcNow() + Duration);
+            var session = new VoteSkipSession(startedBy, current, _quorum.RequiredVotes(average), _time.GetUtcNow() + Duration);
             session.Ballots.Cast(startedBy.Key, true); // the starter wants to skip
             _session = session;
             OnDisplayChanged();
@@ -198,19 +197,16 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             var (skip, stay) = session.Count();
             return $"Vote to skip \"{VoteFormat.Shorten(session.Video.Title)}\": !skip {skip}, !stay {stay} – skipping needs " +
-                   $"{Votes(session.Required)} and more !skip than !stay. " +
+                   $"{VoteSkipMessages.Votes(session.Required)} and more !skip than !stay. " +
                    $"{VoteFormat.TimeLeft(session.EndsAt - _time.GetUtcNow())} left.";
         }
 
         private async Task RunAsync(VoteSkipSession session)
         {
             var token = session.Cancellation.Token;
-            var title = VoteFormat.Shorten(session.Video.Title);
+            var title = session.Video.Title;
 
-            await SendAsync(
-                $"{session.StartedBy.DisplayName} wants to skip \"{title}\"! Type !skip or !stay. Skipping needs more !skip than !stay and at least " +
-                $"{Votes(session.Required)} ({_quorum.Percent}% of ~{session.Average.ToString("0.#", CultureInfo.InvariantCulture)} recent chatters). " +
-                $"Voting ends in {VoteFormat.Duration(Duration)}.");
+            await SendAsync(VoteSkipMessages.Announcement(session.StartedBy.DisplayName, title, session.Required, Duration));
 
             // Remind the chat halfway through longer votes (the same rule as the vote for the next video); the ticker shows the
             // vote is ending from the same moment.
@@ -219,9 +215,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 session.Warned = true;
                 OnDisplayChanged();
                 var (skipSoFar, staySoFar) = session.Count();
-                await SendAsync(
-                    $"{VoteFormat.Duration(left)} left to vote on skipping \"{title}\": " +
-                    $"!skip {skipSoFar}, !stay {staySoFar} – type !skip or !stay.");
+                await SendAsync(VoteSkipMessages.HalfwayReminder(left, title, skipSoFar, staySoFar));
             }, token);
 
             if (token.IsCancellationRequested)
@@ -238,7 +232,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 // The result stays on the ticker until the vote for the next video shows: no gap in between, in which the
                 // strip would collapse and the "now playing" card could come up for a moment.
                 _log.Log($"Vote-skip succeeded: !skip {skip}, !stay {stay} (needed {session.Required}).");
-                await SendAsync($"The chat voted to skip \"{title}\" (!skip {skip}, !stay {stay})!");
+                await SendAsync(VoteSkipMessages.Skipped(title, skip, stay));
                 if (token.IsCancellationRequested)
                     return; // cancelled (!cancelvote) or closing meanwhile
 
@@ -247,12 +241,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             }
 
             EndSession(session);
-            var again = $"!voteskip can be used again in {VoteFormat.Wait(Cooldown)}.";
-            var message = skip > stay
-                ? $"!skip won {skip}:{stay}, but it needed {Votes(session.Required)} – \"{title}\" stays. {again}"
-                : $"The chat voted to stay (!stay {stay}, !skip {skip}) – \"{title}\" keeps playing. {again}";
             _log.Log($"Vote-skip failed: !skip {skip}, !stay {stay} (needed {session.Required}).");
-            await SendAsync(message);
+            await SendAsync(VoteSkipMessages.Stays(title, skip, stay, session.Required, Cooldown));
         }
 
         /// <summary>The chat wants another video: it votes which one. If that vote cannot start, the next video plays.</summary>
@@ -304,8 +294,6 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 Cancelled?.Invoke(this, VoteKind.Skip);
         }
 
-        private static string Votes(int count) => VoteFormat.Count(count, "!skip vote");
-
         public void Dispose()
         {
             if (_disposed)
@@ -319,12 +307,11 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         private sealed class VoteSkipSession
         {
-            public VoteSkipSession(ChatUser startedBy, NowPlaying video, int required, double average, DateTimeOffset endsAt)
+            public VoteSkipSession(ChatUser startedBy, NowPlaying video, int required, DateTimeOffset endsAt)
             {
                 StartedBy = startedBy;
                 Video = video;
                 Required = required;
-                Average = average;
                 EndsAt = endsAt;
             }
 
@@ -339,9 +326,6 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             /// <summary>The <c>!skip</c> votes needed (taken when the vote started).</summary>
             public int Required { get; }
-
-            /// <summary>The average of unique chatters when the vote started.</summary>
-            public double Average { get; }
 
             public DateTimeOffset EndsAt { get; }
 

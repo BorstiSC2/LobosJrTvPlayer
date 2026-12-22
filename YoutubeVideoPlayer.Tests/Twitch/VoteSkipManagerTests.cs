@@ -110,8 +110,8 @@ public class VoteSkipManagerTests
         Assert.Equal(
             new[]
             {
-                "VIEWER wants to skip \"Boring video\"! Type !skip or !stay. Skipping needs more !skip than !stay and at least " +
-                "3 !skip votes (75% of ~4 recent chatters). Voting ends in 1 minute."
+                "VIEWER wants to skip \"Boring video\"! Type !skip or !stay. Skipping needs a majority and at least 3 !skip votes. " +
+                "Voting ends in 1 minute."
             },
             setup.Sent);
     });
@@ -449,13 +449,14 @@ public class VoteSkipManagerTests
     {
         using var setup = new Setup();
         setup.Start();
-        setup.Stay("b");
+        setup.Skip("b");
+        setup.Stay("c");
         await Async.SettleAsync();
 
         setup.Time.Advance(Duration / 2);
         await Async.SettleAsync();
 
-        Assert.Equal($"30 seconds left to vote on skipping \"Boring video\": !skip 1, !stay 1 {Dash} type !skip or !stay.", setup.Sent.Last());
+        Assert.Equal($"30 seconds left to vote on skipping \"Boring video\"! !skip is in the lead {Dash} type !skip or !stay.", setup.Sent.Last());
         Assert.True(setup.VoteSkip.IsRunning);
     });
 
