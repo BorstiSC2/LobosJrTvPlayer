@@ -11,9 +11,6 @@ public class PlaylistManagerTests
 {
     private static List<string> Pool(PlaylistManager manager) => manager.GetNextVideoIds(int.MaxValue, null).OrderBy(x => x).ToList();
 
-    private static async Task WaitForBackgroundLoadingAsync(PlaylistManager manager) =>
-        await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
-
     #region Startup
 
     [Fact]
@@ -73,7 +70,7 @@ public class PlaylistManagerTests
 
         await manager.InitializeAsync();
         var changesAfterInit = poolChanges;
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
 
         Assert.All(manager.Playlists, p => Assert.Equal(PlaylistLoadState.Loaded, p.State));
         Assert.Equal(new[] { "b1", "b2" }, manager.Playlists[1].VideoIds);
@@ -97,7 +94,7 @@ public class PlaylistManagerTests
         Assert.Equal(new[] { "b1", "shared" }, Pool(manager));
         Assert.Equal(0, setup.Downloads(IdB));
 
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         Assert.Equal(new[] { "a1", "b1", "shared" }, Pool(manager)); // union without duplicates
     });
 
@@ -112,8 +109,40 @@ public class PlaylistManagerTests
         await manager.InitializeAsync();
 
         Assert.Equal(new[] { "a1" }, Pool(manager));
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         Assert.Equal(new[] { "a1", "b1" }, Pool(manager));
+    });
+
+    /// <summary>
+    /// The helper of these tests, started at the worst moment: a playlist is marked as loaded, but its videos are not in the
+    /// pool yet.
+    /// </summary>
+    [Fact]
+    public void WaitUntilLoaded_AlsoWaitsForTheVideos() => UiContext.Run(async () =>
+    {
+        using var setup = new PlaylistSetup()
+            .WithPlaylist(IdA, "A").OnYouTube(IdA, "a1")
+            .WithPlaylist(IdB, "B").OnYouTube(IdB, "b1");
+        var manager = setup.Create();
+        Task<int>? poolAfterWaiting = null;
+        manager.PlaylistsChanged += (_, _) =>
+        {
+            if (poolAfterWaiting == null && manager.Playlists.Count == 2 && manager.Playlists.All(p => p.State == PlaylistLoadState.Loaded))
+            {
+                Assert.Equal(1, manager.PoolCount);
+                poolAfterWaiting = WaitAndCountAsync();
+            }
+        };
+
+        await manager.InitializeAsync();
+        await Async.WaitUntilAsync(() => poolAfterWaiting != null);
+        Assert.Equal(2, await poolAfterWaiting!);
+
+        async Task<int> WaitAndCountAsync()
+        {
+            await manager.WaitUntilLoadedAsync();
+            return manager.PoolCount; // right away: a moment later the videos would be there in any case
+        }
     });
 
     [Fact]
@@ -139,7 +168,7 @@ public class PlaylistManagerTests
         var manager = setup.Create();
 
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
 
         Assert.Equal(PlaylistLoadState.Failed, manager.Playlists[0].State);
         Assert.Equal("no such playlist", manager.Playlists[0].Error);
@@ -225,7 +254,7 @@ public class PlaylistManagerTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
 
         await manager.SelectAsync(null);
 
@@ -242,7 +271,7 @@ public class PlaylistManagerTests
             .WithPlaylist(IdB, "Unreachable");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
 
         await Assert.ThrowsAsync<HttpRequestException>(() => manager.SelectAsync(IdB));
 
@@ -258,7 +287,7 @@ public class PlaylistManagerTests
             .WithPlaylist(IdB, "B");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         Assert.Equal(PlaylistLoadState.Failed, manager.Playlists[1].State);
 
         setup.OnYouTube(IdB, "b1"); // YouTube is reachable again
@@ -436,7 +465,7 @@ public class PlaylistManagerTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         var events = new List<PoolChangedEventArgs>();
         manager.PoolChanged += (_, e) => events.Add(e);
 
@@ -521,7 +550,7 @@ public class PlaylistManagerTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         var poolChanges = 0;
         manager.PoolChanged += (_, _) => poolChanges++;
 
@@ -666,7 +695,7 @@ public class PlaylistManagerTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
 
         using (new UnwritableLibrary(setup))
             Assert.ThrowsAny<UnauthorizedAccessException>(() => manager.Remove(IdA));
@@ -707,7 +736,7 @@ public class PlaylistManagerTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
 
         using (new UnwritableLibrary(setup))
             await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => manager.SelectAsync(IdB));

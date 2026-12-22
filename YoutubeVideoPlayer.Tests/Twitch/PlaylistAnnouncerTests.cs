@@ -28,7 +28,7 @@ public class PlaylistAnnouncerTests
                 .WithPlaylist(IdB, "Beta").WithCache(IdB, "b1", "b2");
             var manager = playlists.Create();
             await manager.InitializeAsync();
-            await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+            await manager.WaitUntilLoadedAsync();
             return new Setup(playlists, manager, connected);
         }
 

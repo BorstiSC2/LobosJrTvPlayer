@@ -22,7 +22,7 @@ public class AutoSwapSettingsTests
     private static async Task<PlaylistManager> LoadAsync(PlaylistManager manager)
     {
         await manager.InitializeAsync();
-        await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+        await manager.WaitUntilLoadedAsync();
         return manager;
     }
 

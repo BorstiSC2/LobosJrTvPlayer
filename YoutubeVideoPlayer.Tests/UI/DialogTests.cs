@@ -17,7 +17,7 @@ public class PlaylistDialogTests
     {
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+        await manager.WaitUntilLoadedAsync();
         return (setup, manager);
     }
 

@@ -36,7 +36,7 @@ public class PlaylistSwapSchedulerTests
                 .WithPlaylist(IdB, "Beta").WithCache(IdB, "b1", "b2"));
             setup.Manager = setup.PlaylistSetup.Create(setup.Time);
             await setup.Manager.InitializeAsync();
-            await Async.WaitUntilAsync(() => !setup.Manager.IsLoading && setup.Manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+            await setup.Manager.WaitUntilLoadedAsync();
             if (enabled)
                 setup.Manager.SetAutoSwap(true, Interval);
 
