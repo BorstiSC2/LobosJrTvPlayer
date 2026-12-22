@@ -59,7 +59,8 @@ public class VideoPlayerFormTests
             {
                 Votes = new SkipVoteManager(TestLog.Null, Twitch, Playback, PlaylistManager, Playlists.YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time);
                 VoteSkip = new VoteSkipManager(TestLog.Null, 
-                    Twitch, Playback, Votes, () => 1, TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(30), 75, Time);
+                    Twitch, Playback, Votes, () => 1, TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(30),
+                    new ViewerCooldown(TimeSpan.FromMinutes(60), Time), new VoteSkipQuorum(75), Time);
                 AutoVote = new AutoVoteManager(TestLog.Null, Twitch, Playback, Votes, Time, isOtherVoteRunning: () => VoteSkip.IsRunning);
             }
 
@@ -930,11 +931,11 @@ public class VideoPlayerFormTests
         Assert.Null(app.VoteSkip!.Start(ChatUser.From(Chat.Command("!voteskip"))));
 
         Assert.StartsWith("Skip this video? 1:00  |  \"Title a", app.Ticker);
-        Assert.Contains("!skip (1 of 1)  ·  !stay (0)", app.Ticker);
+        Assert.Contains("!skip (1 of 2)  ·  !stay (0)", app.Ticker);
         Assert.EndsWith("Type !skip or !stay", app.Ticker);
 
         app.VoteSkip.Vote(ChatUser.From(Chat.Command("!stay", user: "other")), skip: false);
-        Assert.Contains("!skip (1 of 1)  ·  !stay (1)", app.Ticker);
+        Assert.Contains("!skip (1 of 2)  ·  !stay (1)", app.Ticker);
 
         app.VoteSkip.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
         Assert.Null(app.Ticker);
@@ -959,7 +960,8 @@ public class VideoPlayerFormTests
                 gaps.Add("card");
         }
 
-        Assert.Null(app.VoteSkip!.Start(ChatUser.From(Chat.Command("!voteskip")))); // one !skip is enough here
+        Assert.Null(app.VoteSkip!.Start(ChatUser.From(Chat.Command("!voteskip"))));
+        app.VoteSkip.Vote(ChatUser.From(Chat.Command("!skip", user: "other")), skip: true); // two are enough here
         app.VoteSkip.DisplayChanged += Check;
         app.Votes!.DisplayChanged += Check;
         await Async.SettleAsync();

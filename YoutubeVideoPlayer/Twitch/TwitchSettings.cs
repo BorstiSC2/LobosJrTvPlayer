@@ -179,12 +179,18 @@ namespace YouTubeVideoPlayer.Twitch
 
             /// <summary>
             /// The share of the average unique chatters (in percent, 1 to 100) that has to type <c>!skip</c> for the vote
-            /// to succeed (besides more <c>!skip</c> than <c>!stay</c>).
+            /// to succeed (besides more <c>!skip</c> than <c>!stay</c>); at least
+            /// <see cref="Voting.VoteSkipQuorum.MinimumVotes"/> votes, whatever the share comes to.
             /// </summary>
             public int RequiredPercent { get; set; } = 65;
 
-            /// <summary>How long nobody can use <c>!voteskip</c> after a vote in which the chat chose to stay (1 to 1440).</summary>
+            /// <summary>How long nobody can use <c>!voteskip</c> after a vote with a result, skip or stay (1 to 1440).</summary>
             public int CooldownMinutes { get; set; } = 30;
+
+            /// <summary>
+            /// How long the viewer who started a vote with a result cannot start another one (0 to 1440; 0 turns it off).
+            /// </summary>
+            public int UserCooldownMinutes { get; set; } = 60;
 
             /// <summary>
             /// How long the vote for the next video runs that a won <c>!voteskip</c> starts (15 to 1800), counted from the
@@ -276,6 +282,7 @@ namespace YouTubeVideoPlayer.Twitch
             VoteSkip.NextVideoVoteDurationSeconds = Math.Clamp(VoteSkip.NextVideoVoteDurationSeconds, MinVoteSeconds, 1800);
             VoteSkip.RequiredPercent = Math.Clamp(VoteSkip.RequiredPercent, 1, 100);
             VoteSkip.CooldownMinutes = Math.Clamp(VoteSkip.CooldownMinutes, 1, 1440);
+            VoteSkip.UserCooldownMinutes = Math.Clamp(VoteSkip.UserCooldownMinutes, 0, 1440);
             ChatterAverage.WindowMinutes = Math.Clamp(ChatterAverage.WindowMinutes, 5, 1440);
             ChatterAverage.BucketMinutes = Math.Clamp(ChatterAverage.BucketMinutes, 1, Math.Min(60, ChatterAverage.WindowMinutes));
         }

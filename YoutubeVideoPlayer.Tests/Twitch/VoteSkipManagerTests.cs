@@ -14,6 +14,7 @@ public class VoteSkipManagerTests
     private const string Dash = "–";
     private static readonly TimeSpan Duration = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan UserCooldown = TimeSpan.FromMinutes(60);
 
     /// <summary>A vote-skip on top of a real vote manager for the next video; the player and YouTube are substitutes.</summary>
     private sealed class Setup : IDisposable
@@ -29,7 +30,7 @@ public class VoteSkipManagerTests
                 .Returns(call => Task.FromResult(new YouTubeVideoDetails("Title " + call.ArgAt<string>(0), null)));
 
             Votes = new SkipVoteManager(TestLog.Null, Chat, Playback, Videos, YouTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time, new Random(1));
-            VoteSkip = new VoteSkipManager(TestLog.Null, Chat, Playback, Votes, () => Average, Duration, Cooldown, 75, Time);
+            VoteSkip = new VoteSkipManager(TestLog.Null, Chat, Playback, Votes, () => Average, Duration, Cooldown, new ViewerCooldown(UserCooldown, Time), new VoteSkipQuorum(75), Time);
         }
 
         public FakeTimeProvider Time { get; } = new();
@@ -52,7 +53,7 @@ public class VoteSkipManagerTests
         public void UseNextVideoVoteDuration(TimeSpan duration)
         {
             VoteSkip.Dispose();
-            VoteSkip = new VoteSkipManager(TestLog.Null, Chat, Playback, Votes, () => Average, Duration, Cooldown, 75, Time)
+            VoteSkip = new VoteSkipManager(TestLog.Null, Chat, Playback, Votes, () => Average, Duration, Cooldown, new ViewerCooldown(UserCooldown, Time), new VoteSkipQuorum(75), Time)
             {
                 NextVideoVoteDuration = duration
             };
@@ -109,23 +110,10 @@ public class VoteSkipManagerTests
         Assert.Equal(
             new[]
             {
-                "VIEWER wants to skip \"Boring video\"! Type !skip or !stay. Skipping needs more !skip than !stay and at least " +
-                "3 !skip votes (75% of ~4 recent chatters). Voting ends in 1 minute."
+                "VIEWER wants to skip \"Boring video\"! Type !skip or !stay. Skipping needs a majority and at least 3 !skip votes. " +
+                "Voting ends in 1 minute."
             },
             setup.Sent);
-    });
-
-    [Theory]
-    [InlineData(0, 1)]     // nobody chatted: the starter alone is enough
-    [InlineData(1, 1)]
-    [InlineData(4, 3)]
-    [InlineData(5, 4)]     // 3.75 rounds up
-    [InlineData(8, 6)]
-    [InlineData(2.5, 2)]   // 1.875 rounds up
-    public void RequiredVotes_AreTheShareOfTheAverage_RoundedUp_AtLeastOne(double average, int expected) => UiContext.Run(() =>
-    {
-        using var setup = new Setup();
-        Assert.Equal(expected, setup.VoteSkip.RequiredVotes(average));
     });
 
     [Fact]
@@ -134,11 +122,12 @@ public class VoteSkipManagerTests
         using var setup = new Setup();
         setup.Average = 1;
         setup.Start();
+        setup.Skip("b");
 
         setup.Average = 100;
         await setup.FinishAsync();
 
-        Assert.Contains("The chat voted to skip \"Boring video\" (!skip 1, !stay 0)!", setup.Sent);
+        Assert.Contains("The chat voted to skip \"Boring video\" (!skip 2, !stay 0)!", setup.Sent);
     });
 
     [Fact]
@@ -184,7 +173,7 @@ public class VoteSkipManagerTests
     #region Results
 
     [Fact]
-    public void SkipWins_WithEnoughVotes_StartsTheVoteForTheNextVideo_WithoutCooldown() => UiContext.Run(async () =>
+    public void SkipWins_WithEnoughVotes_StartsTheVoteForTheNextVideo_AndTheCooldown() => UiContext.Run(async () =>
     {
         using var setup = new Setup();
         setup.Start("viewer"); // the starter counts as !skip
@@ -198,7 +187,7 @@ public class VoteSkipManagerTests
         Assert.Contains("The chat voted to skip \"Boring video\" (!skip 3, !stay 1)!", setup.Sent);
         Assert.False(setup.VoteSkip.IsRunning);
         Assert.True(setup.Votes.IsRunning);
-        Assert.Equal(TimeSpan.Zero, setup.VoteSkip.CooldownRemaining);
+        Assert.Equal(Cooldown, setup.VoteSkip.CooldownRemaining);
         await setup.Playback.DidNotReceive().SkipAsync();
     });
 
@@ -241,7 +230,8 @@ public class VoteSkipManagerTests
         var send = new TaskCompletionSource();
         setup.Chat.SendMessageAsync(Arg.Is<string>(m => m.StartsWith("The chat voted to skip"))).Returns(send.Task);
         setup.Start();
-        await setup.FinishAsync(); // the starter's !skip wins
+        setup.Skip("b");
+        await setup.FinishAsync(); // !skip wins
 
         // The result is being posted: the decided vote stays (and on the ticker) until the next vote shows.
         Assert.True(setup.VoteSkip.IsRunning);
@@ -249,7 +239,7 @@ public class VoteSkipManagerTests
         setup.Stay("late");
         setup.ChangeVideo(new NowPlaying("next", "Next video", null));
         Assert.True(setup.VoteSkip.IsRunning);
-        Assert.Equal((1, 0), (setup.VoteSkip.Display!.Options[0].Votes, setup.VoteSkip.Display.Options[1].Votes));
+        Assert.Equal((2, 0), (setup.VoteSkip.Display!.Options[0].Votes, setup.VoteSkip.Display.Options[1].Votes));
         send.SetResult();
 
         await Async.WaitUntilAsync(() => setup.Votes.IsRunning);
@@ -265,6 +255,7 @@ public class VoteSkipManagerTests
         var send = new TaskCompletionSource();
         setup.Chat.SendMessageAsync(Arg.Is<string>(m => m.StartsWith("The chat voted to skip"))).Returns(send.Task);
         setup.Start();
+        setup.Skip("b");
         await setup.FinishAsync();
 
         Assert.NotNull(setup.VoteSkip.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod"))));
@@ -277,17 +268,21 @@ public class VoteSkipManagerTests
     });
 
     [Fact]
-    public void AfterASuccessfulSkip_VoteSkipCanBeUsedAgain_OnceTheVoteForTheNextVideoIsOver() => UiContext.Run(async () =>
+    public void AfterASuccessfulSkip_VoteSkipIsBlockedForTheCooldown_EvenIfTheVoteForTheNextVideoIsCancelled() => UiContext.Run(async () =>
     {
         using var setup = new Setup();
         setup.Average = 1;
         setup.Start();
+        setup.Skip("b");
         await setup.FinishAsync();
         await Async.WaitUntilAsync(() => setup.Votes.IsRunning);
 
         Assert.StartsWith("A vote is already running", setup.Start("other"));
 
         setup.Votes.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
+        Assert.Equal("!voteskip can be used again in 30 minutes.", setup.Start("other"));
+
+        setup.Time.Advance(Cooldown);
         Assert.Null(setup.Start("other"));
     });
 
@@ -307,13 +302,70 @@ public class VoteSkipManagerTests
         Assert.False(setup.Votes.IsRunning);
         await setup.Playback.DidNotReceive().SkipAsync();
 
-        Assert.Equal("!voteskip can be used again in 30 minutes.", setup.Start());
+        Assert.Equal("!voteskip can be used again in 30 minutes.", setup.Start("other"));
         setup.Time.Advance(TimeSpan.FromMinutes(29));
-        Assert.Equal("!voteskip can be used again in 1 minute.", setup.Start());
+        Assert.Equal("!voteskip can be used again in 1 minute.", setup.Start("other"));
         setup.Time.Advance(TimeSpan.FromSeconds(30));
-        Assert.Equal("!voteskip can be used again in 30 seconds.", setup.Start());
+        Assert.Equal("!voteskip can be used again in 30 seconds.", setup.Start("other"));
         setup.Time.Advance(TimeSpan.FromSeconds(30));
-        Assert.Null(setup.Start());
+        Assert.Null(setup.Start("other"));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheStarterOfAVote_CannotStartAnotherOneForAnHour_WhateverTheResult(bool skipWins) => UiContext.Run(async () =>
+    {
+        using var setup = new Setup("only-one"); // a won vote skips directly, without a vote for the next video
+        setup.Start("viewer");
+        foreach (var voter in new[] { "b", "c" })
+        {
+            if (skipWins)
+                setup.Skip(voter);
+            else
+                setup.Stay(voter);
+        }
+
+        await setup.FinishAsync();
+        await Async.WaitUntilAsync(() => !setup.VoteSkip.IsRunning && !setup.Votes.IsRunning);
+
+        // At once the longer wait, not the shared 30 minutes after which they would be refused again.
+        Assert.Equal("VIEWER, you can start another !voteskip in 60 minutes.", setup.Start("viewer"));
+        setup.Time.Advance(TimeSpan.FromMinutes(59));
+        Assert.Equal("VIEWER, you can start another !voteskip in 1 minute.", setup.Start("viewer"));
+        setup.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(setup.Start("viewer"));
+    });
+
+    [Fact]
+    public void AViewerWhoCannotStartAVote_CanStillVoteInOne() => UiContext.Run(async () =>
+    {
+        using var setup = new Setup();
+        setup.Start("viewer");
+        setup.Stay("b");
+        await setup.FinishAsync();
+        setup.Time.Advance(Cooldown);
+        Assert.Null(setup.Start("other"));
+
+        setup.Skip("viewer");
+
+        Assert.Contains("!skip 2, !stay 0", setup.VoteSkip.DescribeForChat());
+    });
+
+    [Fact]
+    public void TheSharedCooldown_IsNamed_WhenItIsTheLongerOne() => UiContext.Run(async () =>
+    {
+        using var setup = new Setup();
+        setup.Start("viewer");
+        setup.Stay("b");
+        await setup.FinishAsync();
+        setup.Time.Advance(TimeSpan.FromMinutes(45));
+        setup.Start("other");
+        setup.Stay("b");
+        await setup.FinishAsync();
+
+        // About 14 minutes of their own hour are left, but the second vote blocks everyone for 30.
+        Assert.Equal("!voteskip can be used again in 30 minutes.", setup.Start("viewer"));
     });
 
     [Fact]
@@ -332,6 +384,20 @@ public class VoteSkipManagerTests
             setup.Sent.Last());
         Assert.False(setup.Votes.IsRunning);
         Assert.Equal(Cooldown, setup.VoteSkip.CooldownRemaining);
+    });
+
+    [Fact]
+    public void TheStarterAlone_CannotSkip_HoweverQuietTheChatIs() => UiContext.Run(async () =>
+    {
+        using var setup = new Setup();
+        setup.Average = 0;
+        setup.Start();
+
+        await setup.FinishAsync();
+
+        Assert.StartsWith($"!skip won 1:0, but it needed 2 !skip votes {Dash} \"Boring video\" stays.", setup.Sent.Last());
+        Assert.False(setup.Votes.IsRunning);
+        await setup.Playback.DidNotReceive().SkipAsync();
     });
 
     [Fact]
@@ -383,13 +449,14 @@ public class VoteSkipManagerTests
     {
         using var setup = new Setup();
         setup.Start();
-        setup.Stay("b");
+        setup.Skip("b");
+        setup.Stay("c");
         await Async.SettleAsync();
 
         setup.Time.Advance(Duration / 2);
         await Async.SettleAsync();
 
-        Assert.Equal($"30 seconds left to vote on skipping \"Boring video\": !skip 1, !stay 1 {Dash} type !skip or !stay.", setup.Sent.Last());
+        Assert.Equal($"30 seconds left to vote on skipping \"Boring video\"! !skip is in the lead {Dash} type !skip or !stay.", setup.Sent.Last());
         Assert.True(setup.VoteSkip.IsRunning);
     });
 
@@ -399,12 +466,13 @@ public class VoteSkipManagerTests
         using var setup = new Setup("only-one");
         setup.Average = 1;
         setup.Start();
+        setup.Skip("b");
 
         await setup.FinishAsync();
         await Async.WaitUntilAsync(() => setup.Sent.Contains("Skipping to the next video."));
 
         await setup.Playback.Received(1).SkipAsync();
-        Assert.Equal(TimeSpan.Zero, setup.VoteSkip.CooldownRemaining);
+        Assert.Equal(Cooldown, setup.VoteSkip.CooldownRemaining);
     });
 
     #endregion
@@ -456,6 +524,7 @@ public class VoteSkipManagerTests
         Assert.False(setup.VoteSkip.IsRunning);
         Assert.Equal(sent, setup.Sent.Count);
         Assert.Equal(TimeSpan.Zero, setup.VoteSkip.CooldownRemaining);
+        Assert.Null(setup.Start()); // the starter does not have to wait either
     });
 
     [Fact]

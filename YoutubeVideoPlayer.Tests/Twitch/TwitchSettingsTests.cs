@@ -84,6 +84,7 @@ public class TwitchSettingsTests
         Assert.Equal(120, settings.VoteSkip.DurationSeconds);
         Assert.Equal(65, settings.VoteSkip.RequiredPercent);
         Assert.Equal(30, settings.VoteSkip.CooldownMinutes);
+        Assert.Equal(60, settings.VoteSkip.UserCooldownMinutes);
         Assert.Equal(120, settings.VoteSkip.NextVideoVoteDurationSeconds);
         Assert.Equal(60, settings.ChatterAverage.WindowMinutes);
         Assert.Equal(5, settings.ChatterAverage.BucketMinutes);
@@ -93,6 +94,10 @@ public class TwitchSettingsTests
     [InlineData("voteSkip", "cooldownMinutes", 0, 1)]
     [InlineData("voteSkip", "cooldownMinutes", 45, 45)]
     [InlineData("voteSkip", "cooldownMinutes", 99999, 1440)]
+    [InlineData("voteSkip", "userCooldownMinutes", -1, 0)]
+    [InlineData("voteSkip", "userCooldownMinutes", 0, 0)]
+    [InlineData("voteSkip", "userCooldownMinutes", 90, 90)]
+    [InlineData("voteSkip", "userCooldownMinutes", 99999, 1440)]
     [InlineData("voteSkip", "requiredPercent", 0, 1)]
     [InlineData("voteSkip", "requiredPercent", 50, 50)]
     [InlineData("voteSkip", "requiredPercent", 150, 100)]
@@ -130,6 +135,7 @@ public class TwitchSettingsTests
         var value = (section, key) switch
         {
             ("voteSkip", "cooldownMinutes") => settings.VoteSkip.CooldownMinutes,
+            ("voteSkip", "userCooldownMinutes") => settings.VoteSkip.UserCooldownMinutes,
             ("voteSkip", "requiredPercent") => settings.VoteSkip.RequiredPercent,
             ("voteSkip", "durationSeconds") => settings.VoteSkip.DurationSeconds,
             ("voteSkip", "nextVideoVoteDurationSeconds") => settings.VoteSkip.NextVideoVoteDurationSeconds,

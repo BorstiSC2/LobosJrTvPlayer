@@ -25,7 +25,7 @@ A lightweight Windows Forms application for playing YouTube videos from your pla
 - Twitch chat bot with `!current`, `!forceskip`, `!reload`, `!playlist`, `!skipplaylist`, `!playlistshufflestatus`, `!toggleplaylistshuffle` and chat votes for the next video (`!forcevoteskip`, or automatically with the **Autovote** checkbox, which `!autovotestatus` and `!toggleautovote` also report and switch); `!vodcommands` and `!modvodcommands` list what the bot can do
 - While a chat vote runs, a ticker at the bottom of the video scrolls the options with a live bar and count each, the leader highlighted, and shows "Vote" (or "Skip this video?"), the time left and what to type below them
 - Audio cues: your own sound clips at the start, the end or any point of videos, votes and overlays, with the video's sound lowered meanwhile; set up in a separate editor (see *Audio cues*)
-- Viewers can ask the chat to skip a video with `!voteskip` (`!skip` / `!stay`); it needs a configurable share of the recent chatters, and a vote to stay blocks it for 30 minutes
+- Viewers can ask the chat to skip a video with `!voteskip` (`!skip` / `!stay`); it needs a configurable share of the recent chatters, and after a vote it is blocked for 30 minutes, and for an hour for the viewer who started it
 
 ---
 
@@ -157,7 +157,7 @@ The bot also announces itself: it posts a message when it first connects, anothe
 
 - The bot first posts a message with the rules, then one message per option (`1) <title> – vote with !vote 1`), two seconds apart. Three videos are offered: random ones from a shuffled playlist, or the next three episodes in order (starting over after the last one). A playlist with fewer other videos offers only those, and at least two are needed.
 - Voting is open from the very first message, but the countdown only starts once the last option has been posted.
-- While the vote runs, the current video keeps playing. Halfway through, the bot posts the current standings.
+- While the vote runs, the current video keeps playing. Halfway through, the bot names the video in the lead (or the ones tied for it) by its full title.
 - When the time is up, the option with the most votes plays. A tie is broken randomly, and if nobody voted, one of the options is picked randomly. The bot announces the result in chat.
 - The options never include the video that is currently playing. Unavailable videos are replaced automatically.
 - Only one vote can run at a time.
@@ -168,10 +168,11 @@ The bot also announces itself: it posts a message when it first connects, anothe
 
 Any viewer can ask the chat to skip the current video with `!voteskip`:
 
-- The bot announces a vote of 2 minutes (`voteSkip.durationSeconds`): type `!skip` or `!stay`. The viewer who started it counts as `!skip`. Every user has one ballot; voting again replaces it. Halfway through, the bot posts the standing.
-- Skipping needs **more `!skip` than `!stay`** and **at least 65 % (`voteSkip.requiredPercent`) of the recent chatters** as `!skip` votes, rounded up and at least one. The announcement says how many that is. "Recent chatters" is a rolling average: the bot counts the different users who wrote anything in chat per 5 minutes (`chatterAverage.bucketMinutes`) and averages these counts over the last 60 minutes (`chatterAverage.windowMinutes`). Periods nobody wrote in count as zero; the time before the app started does not count. The number is taken when the vote starts.
+- The bot announces a vote of 2 minutes (`voteSkip.durationSeconds`): type `!skip` or `!stay`. The viewer who started it counts as `!skip`. Every user has one ballot; voting again replaces it. Halfway through, the bot says whether `!skip` or `!stay` is in the lead.
+- Skipping needs **more `!skip` than `!stay`** and **at least 65 % (`voteSkip.requiredPercent`) of the recent chatters** as `!skip` votes, rounded up and always at least 2, so nobody can skip a video alone (not even in an empty chat). The announcement says how many that is. "Recent chatters" is a rolling average: the bot counts the different users who wrote anything in chat per 5 minutes (`chatterAverage.bucketMinutes`) and averages these counts over the last 60 minutes (`chatterAverage.windowMinutes`). Periods nobody wrote in count as zero; the time before the app started does not count. The number is taken when the vote starts.
 - If skipping wins, the regular vote for the next video (the 3 options, as with `!forcevoteskip`) starts at once; it runs 2 minutes (`voteSkip.nextVideoVoteDurationSeconds`). If that vote cannot start (too few videos), the video is skipped directly.
-- If the chat stays (or `!skip` won without enough votes, or it is a tie), the video keeps playing and `!voteskip` cannot be used for 30 minutes (`voteSkip.cooldownMinutes`). The bot says when it can be used again.
+- If the chat stays (or `!skip` won without enough votes, or it is a tie), the video keeps playing.
+- After every vote with a result, whether the chat skips or stays, `!voteskip` cannot be used for 30 minutes (`voteSkip.cooldownMinutes`). The viewer who started that vote cannot start another one for 60 minutes (`voteSkip.userCooldownMinutes`), moderators included; voting with `!skip` and `!stay` is always possible. The bot says when it can be used again. Restarting the app clears both waiting times.
 - A vote that is interrupted has no result and starts no cooldown: when the video changes meanwhile, or a moderator ends it with `!cancelvote`.
 - Only one vote runs at a time: `!voteskip` is refused while a vote for the next video runs, `!forcevoteskip` while a `!voteskip` vote runs, and the Autovote waits until it is over. Nothing plays (the player waits for the first Play or for a vote): no `!voteskip`.
 
@@ -257,6 +258,7 @@ Copy `YoutubeVideoPlayer/twitchsettings.example.json` to `YoutubeVideoPlayer/twi
     "durationSeconds": 120,
     "requiredPercent": 65,
     "cooldownMinutes": 30,
+    "userCooldownMinutes": 60,
     "nextVideoVoteDurationSeconds": 120
   },
   "revote": {
@@ -279,14 +281,15 @@ Copy `YoutubeVideoPlayer/twitchsettings.example.json` to `YoutubeVideoPlayer/twi
 - `commandCooldownSeconds`: the minimum time between two uses of each command, 0 to 3600 seconds (0 turns it off), named after the command (`voteInfo` is `!voteinfo`, and so on). Every command has its own, except:
   - `playbackControl` (default 3): one cooldown **shared** by `!forceskip`, `!skipplaylist`, `!reload`, `!play` and `!pause`. After one of them, none of them runs until it is over, so two moderators cannot skip two videos (or skip and pause) at the same moment.
   - `voteInfo`: at least 30 seconds.
-  - `voteSkip` only limits how often the bot answers `!voteskip`; how long `!voteskip` is blocked after the chat chose to stay is `voteSkip.cooldownMinutes`.
+  - `voteSkip` only limits how often the bot answers `!voteskip`; how long `!voteskip` is blocked after a vote is `voteSkip.cooldownMinutes` and `voteSkip.userCooldownMinutes`.
   - `!forcevoteskip`, `!cancelvote` and the ballots `!vote`, `!skip` and `!stay` have no cooldown.
 - `forceVoteSkip.durationSeconds`: 15 to 1800 (default 120); how long a vote about the next video runs that a moderator starts with `!forcevoteskip`, counted from the moment the last option has been posted.
 - `autoVote.leadTimeSeconds`: 60 to 3600 (default 400); how long before the end of a video the Autovote starts its vote. The automatic playlist swap happens 30 seconds earlier.
 - `autoVote.durationSeconds`: 15 to 1800 (default 300); how long the Autovote's vote runs (counted the same way). It is shortened so that it is over 10 seconds before the video ends; with less than 2 minutes left it runs 2 minutes (or this length, if shorter), and the next video waits for it.
 - `voteSkip.durationSeconds`: 15 to 600 (default 120); how long a `!voteskip` vote runs.
-- `voteSkip.requiredPercent`: 1 to 100 (default 65); the share of the recent chatters that has to vote `!skip`.
-- `voteSkip.cooldownMinutes`: 1 to 1440 (default 30); how long `!voteskip` is blocked after the chat chose to stay.
+- `voteSkip.requiredPercent`: 1 to 100 (default 65); the share of the recent chatters that has to vote `!skip` (always at least 2 votes).
+- `voteSkip.cooldownMinutes`: 1 to 1440 (default 30); how long `!voteskip` is blocked after a vote, whether the chat skipped or stayed.
+- `voteSkip.userCooldownMinutes`: 0 to 1440 (default 60, 0 turns it off); how long the viewer who started that vote cannot start another one.
 - `voteSkip.nextVideoVoteDurationSeconds`: 15 to 1800 (default 120); how long the vote about the next video runs that starts when `!skip` won (counted the same way).
 - `revote.durationSeconds`: 15 to 600 (default 45); how long the vote runs that repeats a vote (any of the three) whose winner could not be played (counted the same way).
 - `chatterAverage.windowMinutes`: 5 to 1440 (default 60); how far back the average of recent chatters reaches.

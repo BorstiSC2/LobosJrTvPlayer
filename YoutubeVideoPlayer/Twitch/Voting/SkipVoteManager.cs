@@ -276,7 +276,6 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         private async Task RunVoteAsync(VoteSession session)
         {
             var token = session.Cancellation.Token;
-            var range = $"!vote 1-{session.Options.Count}";
 
             // Voting is already open while the options are being posted (Vote only needs session.Options),
             // but the countdown below only starts once the last option is in the chat.
@@ -305,7 +304,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             {
                 session.Warned = true;
                 OnDisplayChanged();
-                await SendAsync($"{VoteFormat.Duration(left)} left! {FormatStandings(session)} – vote with {range}.");
+                await SendAsync(NextVideoVoteMessages.HalfwayReminder(
+                    left, session.Leaders().Select(o => o.Title).ToList(), session.Options.Count));
             }, token);
 
             if (session.Cancellation.IsCancellationRequested)
@@ -352,50 +352,23 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 : $"Vote for the video that plays AFTER the current one (\"{VoteFormat.Shorten(title)}\")!";
         }
 
-        private static string PlaysText(VoteSession session) =>
-            session.AfterCurrent ? "It plays after the current video." : "Playing it now.";
-
         /// <summary>A failing chat must not stop the vote or the playback of the winner.</summary>
         private Task SendAsync(string message) => _chat.TrySendAsync(_log, message, SendFailedLog);
 
         private (VoteOption Winner, string Message) DetermineWinner(VoteSession session)
         {
-            var totalVotes = session.Ballots.Count;
-            if (totalVotes == 0)
+            var leaders = session.Leaders();
+            if (leaders.Count == 0)
             {
                 var random = session.Options[_random.Next(session.Options.Count)];
-                return (random, $"Nobody voted – randomly picked: \"{VoteFormat.Shorten(random.Title)}\"! {PlaysText(session)}");
+                return (random, NextVideoVoteMessages.NobodyVoted(random.Title, session.AfterCurrent));
             }
 
-            var counts = session.Counts();
-            var best = counts.Max();
-            var leaders = Enumerable.Range(0, counts.Length).Where(i => counts[i] == best).ToList();
-            var winnerIndex = leaders[_random.Next(leaders.Count)];
-            var winner = session.Options[winnerIndex];
-
-            if (leaders.Count > 1)
-            {
-                var tied = string.Join(", ", leaders.Select(i => $"{i + 1})"));
-                return (winner, $"Tie between {tied} with {Votes(best)} each – randomly picked: \"{VoteFormat.Shorten(winner.Title)}\"! {PlaysText(session)}");
-            }
-
-            return (winner, $"Voting ended: \"{VoteFormat.Shorten(winner.Title)}\" wins with {best} of {Votes(totalVotes)}! {PlaysText(session)}");
+            var winner = leaders[_random.Next(leaders.Count)];
+            return (winner, leaders.Count > 1
+                ? NextVideoVoteMessages.Tie(winner.Title, session.AfterCurrent)
+                : NextVideoVoteMessages.Winner(winner.Title, session.Counts().Max(), session.Ballots.Count, session.AfterCurrent));
         }
-
-        private static string FormatStandings(VoteSession session)
-        {
-            if (session.Ballots.Count == 0)
-                return "No votes yet";
-
-            var standings = session.Ballots.Choices
-                .GroupBy(choice => choice)
-                .OrderByDescending(g => g.Count())
-                .ThenBy(g => g.Key)
-                .Select(g => $"{g.Key + 1}) {Votes(g.Count())}");
-            return "Current standings: " + string.Join(", ", standings);
-        }
-
-        private static string Votes(int count) => VoteFormat.Count(count, "vote");
 
         /// <param name="releaseHold">
         /// Lets a video that waits for this vote start (the vote was cancelled or failed). Not on dispose: the app is
@@ -529,6 +502,17 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 foreach (var choice in Ballots.Choices)
                     counts[choice]++;
                 return counts;
+            }
+
+            /// <summary>The options with the most votes, in their order (several if they are tied); empty without votes.</summary>
+            public IReadOnlyList<VoteOption> Leaders()
+            {
+                if (Ballots.Count == 0)
+                    return Array.Empty<VoteOption>();
+
+                var counts = Counts();
+                var best = counts.Max();
+                return Options.Where((_, i) => counts[i] == best).ToList();
             }
         }
     }

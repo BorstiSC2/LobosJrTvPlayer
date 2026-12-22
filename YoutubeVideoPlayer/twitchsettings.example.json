@@ -40,6 +40,7 @@
     "durationSeconds": 120,
     "requiredPercent": 65,
     "cooldownMinutes": 30,
+    "userCooldownMinutes": 60,
     "nextVideoVoteDurationSeconds": 120
   },
   "revote": {

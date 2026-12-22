@@ -65,7 +65,8 @@ namespace YouTubeVideoPlayer.Twitch
                 () => _chatters.AverageUniqueChatters,
                 TimeSpan.FromSeconds(settings.VoteSkip.DurationSeconds),
                 TimeSpan.FromMinutes(settings.VoteSkip.CooldownMinutes),
-                settings.VoteSkip.RequiredPercent)
+                new ViewerCooldown(TimeSpan.FromMinutes(settings.VoteSkip.UserCooldownMinutes)),
+                new VoteSkipQuorum(settings.VoteSkip.RequiredPercent))
             {
                 NextVideoVoteDuration = TimeSpan.FromSeconds(settings.VoteSkip.NextVideoVoteDurationSeconds)
             };
