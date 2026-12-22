@@ -179,7 +179,8 @@ namespace YouTubeVideoPlayer.Twitch
 
             /// <summary>
             /// The share of the average unique chatters (in percent, 1 to 100) that has to type <c>!skip</c> for the vote
-            /// to succeed (besides more <c>!skip</c> than <c>!stay</c>).
+            /// to succeed (besides more <c>!skip</c> than <c>!stay</c>); at least
+            /// <see cref="Voting.VoteSkipQuorum.MinimumVotes"/> votes, whatever the share comes to.
             /// </summary>
             public int RequiredPercent { get; set; } = 65;
 

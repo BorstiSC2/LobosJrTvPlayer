@@ -139,7 +139,7 @@ public class CueSourceTests
             Next = new SkipVoteManager(
                 TestLog.Null, chat, playback, videos, youTube, TimeSpan.FromMinutes(2), SkipVoteManager.OptionCount, Time, new Random(1));
             Skip = new VoteSkipManager(TestLog.Null, chat, playback, Next, () => 2, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30),
-                new ViewerCooldown(TimeSpan.FromMinutes(60), Time), 100, Time);
+                new ViewerCooldown(TimeSpan.FromMinutes(60), Time), new VoteSkipQuorum(100), Time);
             _sources = new[] { new VoteCueSource(Next, Time), new VoteCueSource(Skip, Time) };
             foreach (var source in _sources)
                 source.Occurred += (_, o) => Occurred.Add(o);

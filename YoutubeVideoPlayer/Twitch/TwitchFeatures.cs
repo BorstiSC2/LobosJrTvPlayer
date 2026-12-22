@@ -66,7 +66,7 @@ namespace YouTubeVideoPlayer.Twitch
                 TimeSpan.FromSeconds(settings.VoteSkip.DurationSeconds),
                 TimeSpan.FromMinutes(settings.VoteSkip.CooldownMinutes),
                 new ViewerCooldown(TimeSpan.FromMinutes(settings.VoteSkip.UserCooldownMinutes)),
-                settings.VoteSkip.RequiredPercent)
+                new VoteSkipQuorum(settings.VoteSkip.RequiredPercent))
             {
                 NextVideoVoteDuration = TimeSpan.FromSeconds(settings.VoteSkip.NextVideoVoteDurationSeconds)
             };
