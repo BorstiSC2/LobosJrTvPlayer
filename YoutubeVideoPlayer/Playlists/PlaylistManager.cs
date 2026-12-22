@@ -189,22 +189,32 @@ namespace YouTubeVideoPlayer.Playlists
             PlaylistsChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        /// <summary>Switches the order of the selected playlist and returns the new value of <see cref="IsShuffled"/>.</summary>
+        /// <summary>Sets and saves the order of the selected playlist (<see cref="IsShuffled"/>).</summary>
         /// <exception cref="InvalidOperationException">All playlists are combined, so there is no single playlist to change.</exception>
-        public bool ToggleShuffle()
+        public void SetShuffled(bool shuffled)
         {
-            var playlist = SelectedPlaylist;
-            if (playlist == null)
-                throw new InvalidOperationException("Shuffle cannot be changed while all playlists are combined.");
-
-            SetShuffle(playlist.Key, !playlist.Shuffle);
-            return playlist.Shuffle;
+            var playlist = SelectedPlaylist
+                ?? throw new InvalidOperationException("Shuffle cannot be changed while all playlists are combined.");
+            SetShuffle(playlist.Key, shuffled);
         }
 
         public bool Contains(string playlistKey) => Find(playlistKey) != null;
 
         /// <summary>Whether a video is one of those the player picks from now.</summary>
         public bool IsInPool(string videoId) => _pool.Contains(videoId);
+
+        /// <summary>
+        /// The playlist a video is from. It is not always the selected one: all playlists may be combined, and after an
+        /// automatic swap the last video of the previous playlist still plays to its end.
+        /// </summary>
+        public VideoOrigin? FindOrigin(string videoId)
+        {
+            var playlist = SelectedPlaylist is { } selected && selected.VideoIds.Contains(videoId)
+                ? selected
+                : _playlists.FirstOrDefault(p => p.VideoIds.Contains(videoId));
+
+            return playlist == null ? null : new VideoOrigin(playlist.Title, SelectedKey == null || playlist.Shuffle);
+        }
 
         #region Automatic swap
 
@@ -328,11 +338,7 @@ namespace YouTubeVideoPlayer.Playlists
 
         bool IPlaylistSwitch.RandomOrder => RandomSwapOrder;
 
-        bool IPlaylistSwitch.ToggleRandomOrder()
-        {
-            SetRandomSwapOrder(!RandomSwapOrder);
-            return RandomSwapOrder;
-        }
+        void IPlaylistSwitch.SetRandomOrder(bool random) => SetRandomSwapOrder(random);
 
         async Task<string?> IPlaylistSwitch.SwitchToNextPlaylistAsync() =>
             (await SwitchToNextAsync(keepCurrentVideo: false))?.Title;

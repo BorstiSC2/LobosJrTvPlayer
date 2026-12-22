@@ -123,7 +123,8 @@ namespace YouTubeVideoPlayer.Playlists
 
     /// <summary>Everything the playlist manager offers.</summary>
     public interface IPlaylistManager
-        : IPlaylistLibrary, IPlaylistRotation, IPlaybackProgress, IVideoSource, IShuffleControl, IPlaylistSwitch
+        : IPlaylistLibrary, IPlaylistRotation, IPlaybackProgress, IVideoSource, IShuffleControl, IPlaylistSwitch,
+          IVideoOrigin
     {
     }
 }

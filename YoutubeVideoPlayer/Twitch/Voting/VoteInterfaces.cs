@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 
 namespace YouTubeVideoPlayer.Twitch.Voting
 {
-    /// <summary>The Autovote switch, as the control bar and the chat commands <c>!autovotestatus</c> and <c>!toggleautovote</c> use it.</summary>
+    /// <summary>The Autovote switch, as the control bar and the chat command <c>!autovote</c> use it.</summary>
     public interface IAutoVoteControl
     {
         /// <summary>Whether a vote for the next video starts by itself before a video ends.</summary>

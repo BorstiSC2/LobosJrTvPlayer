@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using YouTubeVideoPlayer.Playback;
 using YouTubeVideoPlayer.Playlists;
 using YouTubeVideoPlayer.Tests.TestSupport;
 using YouTubeVideoPlayer.Twitch;
@@ -20,6 +21,29 @@ public class PlaylistCommandTests
         return control;
     }
 
+    /// <summary>A player with this video as its current one (<c>null</c>: nothing plays).</summary>
+    private static INowPlayingInfo Playing(string? videoId)
+    {
+        var playback = Substitute.For<INowPlayingInfo>();
+        playback.Current.Returns(videoId == null ? null : new NowPlaying(videoId, "Some video", null));
+        return playback;
+    }
+
+    private static IVideoOrigin Origin(string videoId, string title, bool shuffled)
+    {
+        var origin = Substitute.For<IVideoOrigin>();
+        origin.FindOrigin(Arg.Any<string>()).Returns((VideoOrigin?)null);
+        origin.FindOrigin(videoId).Returns(new VideoOrigin(title, shuffled));
+        return origin;
+    }
+
+    /// <summary>The command with nothing playing, so it answers with the selection.</summary>
+    private static PlaylistCommand Idle(IShuffleControl selection, TimeSpan cooldown = default) =>
+        new(Playing(null), Origin("v1", "Unused", true), selection, cooldown);
+
+    private static Task<string?> AskAsync(PlaylistManager playlists, string? playing) =>
+        new PlaylistCommand(Playing(playing), playlists, playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlist"));
+
     private static IPlaylistSwitch Switch(string? next)
     {
         var playlistSwitch = Substitute.For<IPlaylistSwitch>();
@@ -33,7 +57,7 @@ public class PlaylistCommandTests
     {
         IChatCommand[] commands =
         {
-            new PlaylistCommand(Playlist(true), TimeSpan.FromSeconds(5)),
+            Idle(Playlist(true), TimeSpan.FromSeconds(5)),
             new SkipPlaylistCommand(TestLog.Null, Switch("Beta"), TimeSpan.FromSeconds(3))
         };
 
@@ -47,20 +71,61 @@ public class PlaylistCommandTests
     [Theory]
     [InlineData(true, "Current playlist: \"Lets Play\" (shuffled).")]
     [InlineData(false, "Current playlist: \"Lets Play\" (in playlist order).")]
-    public async Task Playlist_NamesThePlaylistAndItsOrder(bool shuffled, string expected)
+    public async Task Playlist_NamesThePlaylistOfTheCurrentVideoAndItsOrder(bool shuffled, string expected)
     {
-        var reply = await new PlaylistCommand(Playlist(shuffled), TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlist"));
+        var command = new PlaylistCommand(
+            Playing("v1"), Origin("v1", "Lets Play", shuffled), Playlist(true, title: null, single: false), TimeSpan.Zero);
+
+        var reply = await command.ExecuteAsync(Chat.Command("!playlist"));
 
         Assert.Equal(expected, reply);
     }
 
-    [Fact]
-    public async Task Playlist_ForAllPlaylistsCombined_SaysSo()
+    [Theory]
+    [InlineData(null)] // nothing plays
+    [InlineData("gone")] // an update removed the video from its playlist
+    public async Task Playlist_WithoutAVideoOfAPlaylist_NamesTheSelection(string? playing)
     {
-        var reply = await new PlaylistCommand(Playlist(true, title: null, single: false), TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlist"));
+        var origin = Origin("v1", "Unused", true);
 
-        Assert.Equal("Current playlist: all playlists combined (shuffled).", reply);
+        var single = await new PlaylistCommand(Playing(playing), origin, Playlist(false), TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlist"));
+        var all = await new PlaylistCommand(Playing(playing), origin, Playlist(true, title: null, single: false), TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlist"));
+
+        Assert.Equal("Current playlist: \"Lets Play\" (in playlist order).", single);
+        Assert.Equal("Current playlist: all playlists combined (shuffled).", all);
     }
+
+    [Fact]
+    public void Playlist_WhileAllPlaylistsAreCombined_NamesTheOneTheVideoIsFrom() => UiContext.Run(async () =>
+    {
+        using var setup = new PlaylistSetup()
+            .WithPlaylist(IdA, "Alpha").WithCache(IdA, "a1", "both")
+            .WithPlaylist(IdB, "Beta").WithCache(IdB, "b1", "both");
+        var playlists = setup.Create();
+        await playlists.InitializeAsync();
+        playlists.SetShuffle(IdB, false); // the combination plays in random order all the same
+
+        Assert.Equal("Current playlist: \"Alpha\" (shuffled).", await AskAsync(playlists, "a1"));
+        Assert.Equal("Current playlist: \"Beta\" (shuffled).", await AskAsync(playlists, "b1"));
+        Assert.Equal("Current playlist: \"Alpha\" (shuffled).", await AskAsync(playlists, "both"));
+    });
+
+    [Fact]
+    public void Playlist_AfterAnAutomaticSwap_NamesTheOldPlaylistUntilItsLastVideoIsOver() => UiContext.Run(async () =>
+    {
+        using var setup = new PlaylistSetup()
+            .WithPlaylist(IdA, "Alpha", selected: true).WithCache(IdA, "a1", "both")
+            .WithPlaylist(IdB, "Beta").WithCache(IdB, "b1", "both");
+        var playlists = setup.Create();
+        await playlists.InitializeAsync();
+        playlists.SetShuffle(IdA, false);
+
+        await playlists.SwitchToNextAsync(keepCurrentVideo: true); // the automatic swap: a1 plays on
+
+        Assert.Equal("Current playlist: \"Alpha\" (in playlist order).", await AskAsync(playlists, "a1"));
+        Assert.Equal("Current playlist: \"Beta\" (shuffled).", await AskAsync(playlists, "b1"));
+        Assert.Equal("Current playlist: \"Beta\" (shuffled).", await AskAsync(playlists, "both")); // the selected one counts
+    });
 
     [Fact]
     public async Task SkipPlaylist_SwitchesToTheNextPlaylist_AndLeavesTheAnnouncementToTheBot()
@@ -70,7 +135,7 @@ public class PlaylistCommandTests
         var reply = await new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
 
         await playlistSwitch.Received(1).SwitchToNextPlaylistAsync();
-        Assert.Null(reply); // "New Playlist has begun: Beta" follows when its first video starts
+        Assert.Null(reply); // the announcement of the new playlist follows when its first video starts
     }
 
     [Fact]
@@ -102,7 +167,7 @@ public class PlaylistCommandTests
         var playlistSwitch = Switch("Beta");
         using var manager = new ChatCommandManager(TestLog.Null, 
             chat,
-            new IChatCommand[] { new PlaylistCommand(Playlist(false), TimeSpan.Zero), new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero) },
+            new IChatCommand[] { Idle(Playlist(false)), new SkipPlaylistCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero) },
             new[] { "friend" },
             new FakeTimeProvider());
 
@@ -120,96 +185,55 @@ public class PlaylistCommandTests
         await playlistSwitch.Received(3).SwitchToNextPlaylistAsync();
     });
 
-    [Fact]
-    public void Metadata_PlaylistShuffleStatusIsForEverybody_TheToggleOnlyForModeratorsBroadcasterAndPrivilegedUsers()
-    {
-        IChatCommand[] commands =
-        {
-            new PlaylistShuffleStatusCommand(Switch("Beta"), TimeSpan.FromSeconds(3)),
-            new TogglePlaylistShuffleCommand(TestLog.Null, Switch("Beta"), TimeSpan.FromSeconds(3))
-        };
-
-        Assert.Equal(new[] { "playlistshufflestatus", "toggleplaylistshuffle" }, commands.Select(c => c.Name));
-        Assert.False(commands[0].RequiresModerator);
-        Assert.True(commands[1].RequiresModerator);
-        Assert.All(commands, c => Assert.Equal(TimeSpan.FromSeconds(3), c.Cooldown));
-    }
-
     [Theory]
     [InlineData(true, "Playlist shuffle is ON: the next playlist is picked at random.")]
     [InlineData(false, "Playlist shuffle is OFF: the playlists take turns in the order of the list.")]
-    public async Task PlaylistShuffleStatus_SaysHowTheNextPlaylistIsChosen(bool random, string expected)
+    public async Task PlaylistShuffle_SaysHowTheNextPlaylistIsChosen(bool random, string expected)
     {
         var playlistSwitch = Switch("Beta");
         playlistSwitch.RandomOrder.Returns(random);
 
-        var reply = await new PlaylistShuffleStatusCommand(playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlistshufflestatus"));
+        var reply = await new PlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlistshuffle"));
 
         Assert.Equal(expected, reply);
-        playlistSwitch.DidNotReceive().ToggleRandomOrder();
-    }
-
-    [Theory]
-    [InlineData(true, "Playlist shuffle is now ON: the next playlist is picked at random.")]
-    [InlineData(false, "Playlist shuffle is now OFF: the playlists take turns in the order of the list.")]
-    public async Task TogglePlaylistShuffle_SwitchesIt_AndPostsTheNewValue(bool after, string expected)
-    {
-        var playlistSwitch = Switch("Beta");
-        playlistSwitch.ToggleRandomOrder().Returns(after);
-
-        var reply = await new TogglePlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
-
-        playlistSwitch.Received(1).ToggleRandomOrder();
-        Assert.Equal(expected, reply);
+        playlistSwitch.DidNotReceiveWithAnyArgs().SetRandomOrder(default);
     }
 
     [Fact]
-    public async Task TogglePlaylistShuffle_WhenSavingFails_SaysSo()
+    public async Task PlaylistShuffle_WhenSavingFails_SaysSo()
     {
         var playlistSwitch = Switch("Beta");
-        playlistSwitch.ToggleRandomOrder().Throws(new IOException("disk full"));
+        playlistSwitch.When(s => s.SetRandomOrder(true)).Throw(new IOException("disk full"));
 
-        var reply = await new TogglePlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
+        var reply = await new PlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlistshuffle on", moderator: true));
 
         Assert.Equal("The playlist order could not be changed.", reply);
     }
 
     [Fact]
-    public void OnlyPrivilegedUsersCanTogglePlaylistShuffle_ThroughTheCommandManager() => UiContext.Run(async () =>
-    {
-        var chat = Chat.Channel(out var sent);
-        var playlistSwitch = Switch("Beta");
-        using var manager = new ChatCommandManager(TestLog.Null, 
-            chat,
-            new IChatCommand[] { new PlaylistShuffleStatusCommand(playlistSwitch, TimeSpan.Zero), new TogglePlaylistShuffleCommand(TestLog.Null, playlistSwitch, TimeSpan.Zero) },
-            new[] { "friend" },
-            new FakeTimeProvider());
-
-        chat.Say("!toggleplaylistshuffle", user: "viewer");
-        chat.Say("!playlistshufflestatus", user: "viewer");
-        await Async.SettleAsync();
-        playlistSwitch.DidNotReceive().ToggleRandomOrder();
-        Assert.Single(sent);
-
-        chat.Say("!toggleplaylistshuffle", user: "friend");
-        await Async.SettleAsync();
-        playlistSwitch.Received(1).ToggleRandomOrder();
-    });
-
-    [Fact]
-    public void TogglePlaylistShuffle_WithTheRealPlaylists_IsSaved() => UiContext.Run(async () =>
+    public void ShuffleAndPlaylistShuffle_WithTheRealPlaylists_AreSaved() => UiContext.Run(async () =>
     {
         using var setup = new PlaylistSetup()
             .WithPlaylist(IdA, "Alpha", selected: true).WithCache(IdA, "a1")
             .WithPlaylist(IdB, "Beta").WithCache(IdB, "b1");
         var playlists = setup.Create();
         await playlists.InitializeAsync();
+        var shuffle = new ShuffleCommand(TestLog.Null, playlists, TimeSpan.Zero);
+        var playlistShuffle = new PlaylistShuffleCommand(TestLog.Null, playlists, TimeSpan.Zero);
 
-        var reply = await new TogglePlaylistShuffleCommand(TestLog.Null, playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleplaylistshuffle", moderator: true));
-
-        Assert.Equal("Playlist shuffle is now ON: the next playlist is picked at random.", reply);
-        Assert.True(playlists.RandomSwapOrder);
+        Assert.Equal(
+            "Shuffle is now OFF for \"Alpha\": the videos play in playlist order.",
+            await shuffle.ExecuteAsync(Chat.Command("!shuffle off", moderator: true)));
+        Assert.Equal(
+            "Playlist shuffle is now ON: the next playlist is picked at random.",
+            await playlistShuffle.ExecuteAsync(Chat.Command("!playlistshuffle on", moderator: true)));
+        Assert.False(setup.SavedLibrary().Playlists[0].Shuffle);
         Assert.True(setup.SavedLibrary().AutoSwap.RandomOrder);
+
+        Assert.Equal(
+            "Playlist shuffle is now OFF: the playlists take turns in the order of the list.",
+            await playlistShuffle.ExecuteAsync(Chat.Command("!playlistshuffle off", moderator: true)));
+        Assert.False(setup.SavedLibrary().AutoSwap.RandomOrder);
     });
 
     [Fact]
@@ -225,7 +249,7 @@ public class PlaylistCommandTests
         time.Advance(TimeSpan.FromDays(2));
 
         var reply = await new SkipPlaylistCommand(TestLog.Null, playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!skipplaylist", moderator: true));
-        var status = await new PlaylistCommand(playlists, TimeSpan.Zero).ExecuteAsync(Chat.Command("!playlist"));
+        var status = await AskAsync(playlists, playing: "b1");
 
         Assert.Null(reply);
         Assert.Equal(IdB, playlists.SelectedKey);

@@ -12,8 +12,8 @@ public class TwitchSettingsTests
         return TwitchSettings.Load(TestLog.Null, dir.Path);
     }
 
-    /// <summary>A version 2 file with only the given sections.</summary>
-    private static TwitchSettings LoadV2(string body) => LoadFrom($"{{ \"version\": 2, {body} }}")!;
+    /// <summary>A current file with only the given sections.</summary>
+    private static TwitchSettings LoadCurrent(string body) => LoadFrom($"{{ \"version\": 3, {body} }}")!;
 
     [Fact]
     public void Load_WithoutFile_ReturnsNull()
@@ -35,7 +35,7 @@ public class TwitchSettingsTests
     [Fact]
     public void Load_NormalizesNamesAndPrivilegedUsers()
     {
-        var settings = LoadV2("""
+        var settings = LoadCurrent("""
             "signIn": { "clientId": "  cid  ", "botLogin": "  LobosBot ", "oauthToken": "  oauth:abc " },
             "vodChannel": " #LobosJrTv ",
             "mainChannel": " #LobosJr ",
@@ -53,7 +53,7 @@ public class TwitchSettingsTests
     [Fact]
     public void Load_UsesDefaultsForMissingValues()
     {
-        var settings = LoadV2("\"channel\": \"c\", \"privilegedUsers\": null, \"signIn\": null, \"voteSkip\": null");
+        var settings = LoadCurrent("\"vodChannel\": \"c\", \"privilegedUsers\": null, \"signIn\": null, \"voteSkip\": null");
 
         Assert.True(settings.Enabled);
         Assert.Equal(TwitchSettingsMigration.CurrentVersion, settings.Version);
@@ -66,12 +66,9 @@ public class TwitchSettingsTests
         Assert.Equal(5, c.Playlist);
         Assert.Equal(5, c.VoteSkip);
         Assert.Equal(30, c.VoteInfo);
-        Assert.Equal(3, c.ShuffleStatus);
-        Assert.Equal(3, c.ToggleShuffle);
-        Assert.Equal(3, c.PlaylistShuffleStatus);
-        Assert.Equal(3, c.TogglePlaylistShuffle);
-        Assert.Equal(5, c.AutoVoteStatus);
-        Assert.Equal(5, c.ToggleAutoVote);
+        Assert.Equal(3, c.Shuffle);
+        Assert.Equal(3, c.PlaylistShuffle);
+        Assert.Equal(5, c.AutoVote);
         Assert.Equal(5, c.Token);
         Assert.Equal(5, c.VodCommands);
         Assert.Equal(5, c.ModVodCommands);
@@ -131,7 +128,7 @@ public class TwitchSettingsTests
     [InlineData("commandCooldownSeconds", "playbackControl", 99999, 3600)]
     public void Load_ClampsTheNumbers(string section, string key, int configured, int expected)
     {
-        var settings = LoadV2($"\"{section}\": {{ \"{key}\": {configured} }}");
+        var settings = LoadCurrent($"\"{section}\": {{ \"{key}\": {configured} }}");
         var value = (section, key) switch
         {
             ("voteSkip", "cooldownMinutes") => settings.VoteSkip.CooldownMinutes,
@@ -159,7 +156,7 @@ public class TwitchSettingsTests
     [InlineData(20, 30, 20)]    // never longer than the window
     public void Load_ClampsTheBucketLength(int window, int bucket, int expected)
     {
-        var settings = LoadV2($"\"chatterAverage\": {{ \"windowMinutes\": {window}, \"bucketMinutes\": {bucket} }}");
+        var settings = LoadCurrent($"\"chatterAverage\": {{ \"windowMinutes\": {window}, \"bucketMinutes\": {bucket} }}");
 
         Assert.Equal(expected, settings.ChatterAverage.BucketMinutes);
     }
@@ -246,7 +243,7 @@ public class TwitchSettingsTests
 
         Assert.Equal(original, File.ReadAllBytes(dir.File("twitchsettings.v1.json.bak")));
         var written = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
-        Assert.Equal(2, (int)written["version"]!);
+        Assert.Equal(3, (int)written["version"]!);
         Assert.Equal("LobosBot", (string)written["signIn"]!["botLogin"]!); // values are copied as they were
         Assert.Null(written["botUsername"]);
         Assert.Equal(45, (int)written["revote"]!["durationSeconds"]!); // new in version 2: added with its default
@@ -273,12 +270,9 @@ public class TwitchSettingsTests
         Assert.Equal(11, c.Playlist);
         Assert.Equal(11, c.VoteSkip);
         Assert.Equal(40, c.VoteInfo);
-        Assert.Equal(6, c.ShuffleStatus);    // shuffleCooldownSeconds
-        Assert.Equal(6, c.ToggleShuffle);
-        Assert.Equal(6, c.PlaylistShuffleStatus);
-        Assert.Equal(6, c.TogglePlaylistShuffle);
-        Assert.Equal(7, c.AutoVoteStatus);   // otherCommandsCooldownSeconds
-        Assert.Equal(7, c.ToggleAutoVote);
+        Assert.Equal(6, c.Shuffle);          // shuffleCooldownSeconds
+        Assert.Equal(6, c.PlaylistShuffle);
+        Assert.Equal(7, c.AutoVote);         // otherCommandsCooldownSeconds
         Assert.Equal(7, c.Token);
         Assert.Equal(7, c.VodCommands);
         Assert.Equal(7, c.ModVodCommands);
@@ -348,6 +342,33 @@ public class TwitchSettingsTests
         Assert.Single(Directory.GetFiles(dir.Path));
     }
 
+    [Fact]
+    public void Load_MigratesAVersion2File_KeepsTheOriginal_AndTheCooldowns()
+    {
+        using var dir = new TempDirectory();
+        var path = dir.File(TwitchSettings.FileName);
+        const string json = """
+            {
+              "version": 2, "vodChannel": "LobosJr",
+              "commandCooldownSeconds": { "current": 9, "shuffleStatus": 8, "toggleShuffle": 1, "toggleAutoVote": 7 }
+            }
+            """;
+        File.WriteAllText(path, json);
+
+        var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
+
+        Assert.Equal("lobosjr", settings.VodChannel);
+        Assert.Equal(9, settings.CommandCooldownSeconds.Current);
+        Assert.Equal(8, settings.CommandCooldownSeconds.Shuffle);
+        Assert.Equal(3, settings.CommandCooldownSeconds.PlaylistShuffle); // not in the file: the default
+        Assert.Equal(7, settings.CommandCooldownSeconds.AutoVote);
+        Assert.Equal(json, File.ReadAllText(dir.File("twitchsettings.v2.json.bak")));
+        AssertEverySetting(Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path)));
+
+        TwitchSettings.Load(TestLog.Null, dir.Path);
+        Assert.Equal(2, Directory.GetFiles(dir.Path).Length); // migrated once
+    }
+
     /// <summary>The file has every setting the app knows, in the order of the example file.</summary>
     private static void AssertEverySetting(Newtonsoft.Json.Linq.JObject written)
     {
@@ -366,15 +387,14 @@ public class TwitchSettingsTests
         using var dir = new TempDirectory();
         var path = dir.File(TwitchSettings.FileName);
         File.WriteAllText(path, """
-            { "version": 2, "channel": "LobosJr", "autoVote": { "leadTimeSeconds": 600 }, "_note": "mine" }
+            { "version": 3, "vodChannel": "LobosJr", "autoVote": { "leadTimeSeconds": 600 }, "_note": "mine" }
             """);
 
         var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 
         var written = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
         AssertEverySetting(written);
-        Assert.Equal("LobosJr", (string)written["vodChannel"]!); // renamed from the pre-release "channel", value as it was
-        Assert.Null(written["channel"]);
+        Assert.Equal("LobosJr", (string)written["vodChannel"]!); // the value as it was
         Assert.Equal("", (string)written["mainChannel"]!); // new: added empty (no check)
         Assert.Equal("lobosjr", settings.VodChannel);
         Assert.Equal(600, (int)written["autoVote"]!["leadTimeSeconds"]!);
@@ -394,7 +414,7 @@ public class TwitchSettingsTests
     {
         using var dir = new TempDirectory();
         var path = dir.File(TwitchSettings.FileName);
-        const string json = """{ "version": 2, "channel": "lobosjr" }""";
+        const string json = """{ "version": 3, "vodChannel": "lobosjr" }""";
         File.WriteAllText(path, json);
         File.SetAttributes(path, FileAttributes.ReadOnly);
         try

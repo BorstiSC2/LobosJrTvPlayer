@@ -28,7 +28,7 @@ public class PlaylistAnnouncerTests
                 .WithPlaylist(IdB, "Beta").WithCache(IdB, "b1", "b2");
             var manager = playlists.Create();
             await manager.InitializeAsync();
-            await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+            await manager.WaitUntilLoadedAsync();
             return new Setup(playlists, manager, connected);
         }
 
@@ -68,7 +68,7 @@ public class PlaylistAnnouncerTests
         await setup.StartsAsync("b1");
         await setup.StartsAsync("b2");
 
-        Assert.Equal(new[] { "New Playlist has begun: Beta" }, setup.Sent);
+        Assert.Equal(new[] { "New playlist: \"Beta\"" }, setup.Sent);
     });
 
     [Fact]
@@ -81,7 +81,7 @@ public class PlaylistAnnouncerTests
         Assert.Empty(setup.Sent);
 
         await setup.StartsAsync("b1");
-        Assert.Equal(new[] { "New Playlist has begun: Beta" }, setup.Sent);
+        Assert.Equal(new[] { "New playlist: \"Beta\"" }, setup.Sent);
     });
 
     [Fact]
@@ -92,7 +92,7 @@ public class PlaylistAnnouncerTests
         await setup.Manager.SelectAsync(null);
         await setup.StartsAsync("b2");
 
-        Assert.Equal(new[] { "New Playlist has begun: All playlists" }, setup.Sent);
+        Assert.Equal(new[] { "Now playing a mix of all playlists." }, setup.Sent);
     });
 
     [Fact]
@@ -117,7 +117,7 @@ public class PlaylistAnnouncerTests
         await setup.Manager.SelectAsync(IdA); // changed again before anything of Beta played
         await setup.StartsAsync("a1");
 
-        Assert.Equal(new[] { "New Playlist has begun: Alpha" }, setup.Sent);
+        Assert.Equal(new[] { "New playlist: \"Alpha\"" }, setup.Sent);
     });
 
     [Fact]

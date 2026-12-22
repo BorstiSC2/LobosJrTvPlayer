@@ -17,7 +17,7 @@ public class PlaylistDialogTests
     {
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+        await manager.WaitUntilLoadedAsync();
         return (setup, manager);
     }
 
@@ -113,7 +113,7 @@ public class PlaylistDialogTests
         Assert.False(List(dialog).Items[1].Checked); // Alpha plays in order
         Assert.True(List(dialog).Items[2].Checked);
 
-        manager.ToggleShuffle(); // e.g. !toggleshuffle in the chat
+        manager.SetShuffled(true); // e.g. !shuffle on in the chat
         await Async.SettleAsync();
 
         Assert.True(List(dialog).Items[1].Checked);
@@ -763,7 +763,7 @@ public class PlaylistDialogTests
         using var dialog = new PlaylistDialog(TestLog.Null, manager).ShowHidden();
         Assert.True(RandomSwitch(dialog).Enabled);
 
-        manager.SetRandomSwapOrder(true); // e.g. !toggleplaylistshuffle in the chat
+        manager.SetRandomSwapOrder(true); // e.g. !playlistshuffle on in the chat
         Assert.True(RandomSwitch(dialog).Checked);
 
         manager.Remove(IdC);

@@ -25,7 +25,7 @@ public class ResumeTests
     private static async Task<PlaylistManager> LoadAsync(PlaylistManager manager)
     {
         await manager.InitializeAsync();
-        await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+        await manager.WaitUntilLoadedAsync();
         return manager;
     }
 
@@ -46,7 +46,7 @@ public class ResumeTests
         {
             var app = new App(setup, restart ? setup.Reopen() : setup.Create());
             await app.Coordinator.StartAsync();
-            await Async.WaitUntilAsync(() => !app.Playlists.IsLoading && app.Playlists.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
+            await app.Playlists.WaitUntilLoadedAsync();
             await Async.SettleAsync();
             return app;
         }

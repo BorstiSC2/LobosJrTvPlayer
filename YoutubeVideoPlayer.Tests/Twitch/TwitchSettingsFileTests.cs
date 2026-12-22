@@ -54,7 +54,7 @@ public class TwitchSettingsFileTests
     {
         using var dir = new TempDirectory();
         File.WriteAllText(dir.File(TwitchSettings.FileName),
-            """{ "version": 2, "vodChannel": "#ExampleChannel", "voteSkip": { "durationSeconds": 3 } }""");
+            """{ "version": 3, "vodChannel": "#ExampleChannel", "voteSkip": { "durationSeconds": 3 } }""");
 
         var settings = TwitchSettings.Load(TestLog.Null, dir.Path)!;
 

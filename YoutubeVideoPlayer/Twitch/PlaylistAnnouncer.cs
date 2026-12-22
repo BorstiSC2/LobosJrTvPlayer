@@ -8,18 +8,13 @@ namespace YouTubeVideoPlayer.Twitch
 {
     /// <summary>
     /// Tells the chat when another playlist has begun: after a change of the playlist (an automatic swap,
-    /// <c>!skipplaylist</c> or a switch in the playlist dialog) it posts <see cref="MessageFormat"/> as soon as the
+    /// <c>!skipplaylist</c> or a switch in the playlist dialog) it posts its name (<see cref="Message"/>) as soon as the
     /// first video of the new playlist starts (<see cref="PlaylistBeginDetector"/>). Nothing is posted while the bot is
     /// not connected.
     /// </summary>
     /// <remarks>Must be used on the UI thread.</remarks>
     public sealed class PlaylistAnnouncer : IDisposable
     {
-        internal const string MessageFormat = "New Playlist has begun: {0}";
-
-        /// <summary>The name of the selection that combines every playlist.</summary>
-        internal const string AllPlaylistsName = PlaylistBeginDetector.AllPlaylistsName;
-
         private readonly ILog _log;
         private readonly IChatChannel _chat;
         private readonly PlaylistBeginDetector _detector;
@@ -32,12 +27,16 @@ namespace YouTubeVideoPlayer.Twitch
             _detector.Began += OnBegan;
         }
 
-        private void OnBegan(object? sender, string title)
+        /// <param name="title">The playlist's title; <c>null</c> if all playlists are combined.</param>
+        internal static string Message(string? title) =>
+            title == null ? "Now playing a mix of all playlists." : $"New playlist: \"{title}\"";
+
+        private void OnBegan(object? sender, string? title)
         {
             if (!_chat.IsConnected)
                 return;
 
-            SendAsync(string.Format(MessageFormat, title)).FireAndForget(_log, "Announcing the new playlist failed.");
+            SendAsync(Message(title)).FireAndForget(_log, "Announcing the new playlist failed.");
         }
 
         private async Task SendAsync(string message)

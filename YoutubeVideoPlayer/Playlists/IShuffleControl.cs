@@ -2,7 +2,7 @@ namespace YouTubeVideoPlayer.Playlists
 {
     /// <summary>
     /// The shuffle setting of the playlist that is playing (implemented by <see cref="PlaylistManager"/>);
-    /// what the chat commands <c>!shufflestatus</c> and <c>!toggleshuffle</c> work with.
+    /// what the chat commands <c>!shuffle</c> and <c>!playlist</c> work with.
     /// </summary>
     public interface IShuffleControl : ISelectedPlaylist
     {
@@ -15,8 +15,8 @@ namespace YouTubeVideoPlayer.Playlists
         /// <summary>The videos play in random order (otherwise one after the other in playlist order).</summary>
         bool IsShuffled { get; }
 
-        /// <summary>Switches the setting of the playing playlist, saves it and returns the new value.</summary>
+        /// <summary>Changes the setting of the playing playlist and saves it.</summary>
         /// <exception cref="System.InvalidOperationException"><see cref="CanChangeShuffle"/> is <c>false</c>.</exception>
-        bool ToggleShuffle();
+        void SetShuffled(bool shuffled);
     }
 }

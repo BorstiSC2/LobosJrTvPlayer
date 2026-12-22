@@ -12,11 +12,9 @@ namespace YouTubeVideoPlayer.Playlists
     /// <remarks>Must be used on the UI thread.</remarks>
     public sealed class PlaylistBeginDetector : IDisposable
     {
-        /// <summary>The name of the selection that combines every playlist.</summary>
-        public const string AllPlaylistsName = "All playlists";
-
         private readonly IPlaylistPool _playlists;
         private readonly INowPlayingInfo _playback;
+        private bool _pending;
         private string? _pendingTitle;
 
         public PlaylistBeginDetector(IPlaylistPool playlists, INowPlayingInfo playback)
@@ -28,22 +26,26 @@ namespace YouTubeVideoPlayer.Playlists
             _playback.NowPlayingChanged += OnNowPlayingChanged;
         }
 
-        /// <summary>The first video of a newly selected playlist started; the argument is the playlist's title.</summary>
-        public event EventHandler<string>? Began;
+        /// <summary>The first video of a newly selected playlist started; the argument is the playlist's title, or
+        /// <c>null</c> if all playlists are combined.</summary>
+        public event EventHandler<string?>? Began;
 
         private void OnPoolChanged(object? sender, PoolChangedEventArgs e)
         {
-            if (e.SelectionChanged)
-                _pendingTitle = _playlists.PlaylistTitle ?? AllPlaylistsName;
+            if (!e.SelectionChanged)
+                return;
+
+            _pending = true;
+            _pendingTitle = _playlists.PlaylistTitle;
         }
 
         private void OnNowPlayingChanged(object? sender, NowPlaying video)
         {
-            if (_pendingTitle is not { } title || !_playlists.IsInPool(video.VideoId))
+            if (!_pending || !_playlists.IsInPool(video.VideoId))
                 return;
 
-            _pendingTitle = null;
-            Began?.Invoke(this, title);
+            _pending = false;
+            Began?.Invoke(this, _pendingTitle);
         }
 
         public void Dispose()

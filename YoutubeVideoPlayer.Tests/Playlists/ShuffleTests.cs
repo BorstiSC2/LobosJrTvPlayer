@@ -12,9 +12,6 @@ namespace YouTubeVideoPlayer.Tests.Playlists;
 /// <summary>The order of a playlist: random (shuffled) or one video after the other.</summary>
 public class ShuffleTests
 {
-    private static async Task WaitForBackgroundLoadingAsync(PlaylistManager manager) =>
-        await Async.WaitUntilAsync(() => !manager.IsLoading && manager.Playlists.All(p => p.State != PlaylistLoadState.NotLoaded));
-
     /// <summary>Marks the playlist at <paramref name="index"/> as "plays in playlist order".</summary>
     private static PlaylistSetup InOrder(PlaylistSetup setup, int index = 0)
     {
@@ -69,7 +66,7 @@ public class ShuffleTests
         using var setup = new PlaylistSetup().WithPlaylist(IdA, "A", selected: true).WithCache(IdA, "a1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         var changes = 0;
         var poolChanges = 0;
         manager.PlaylistsChanged += (_, _) => changes++;
@@ -185,7 +182,7 @@ public class ShuffleTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1", "b2"));
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         Assert.False(manager.IsShuffled); // A is ordered
 
         await manager.SelectAsync(null);
@@ -193,35 +190,35 @@ public class ShuffleTests
         Assert.True(manager.IsShuffled);
         Assert.False(manager.CanChangeShuffle);
         Assert.Null(manager.PlaylistTitle);
-        Assert.Throws<InvalidOperationException>(() => manager.ToggleShuffle());
+        Assert.Throws<InvalidOperationException>(() => manager.SetShuffled(false));
         var picks = Enumerable.Range(0, 200).Select(_ => manager.TryGetNextVideoId("a1", out var id) ? id : null).Distinct().ToList();
         Assert.True(picks.Count > 2); // not just the one video after "a1"
     });
 
     #endregion
 
-    #region Toggling
+    #region Changing the order
 
     [Fact]
-    public void ToggleShuffle_SwitchesTheSelectedPlaylist_AndReturnsTheNewValue() => UiContext.Run(async () =>
+    public void SetShuffled_ChangesAndSavesTheSelectedPlaylist() => UiContext.Run(async () =>
     {
         using var setup = new PlaylistSetup()
             .WithPlaylist(IdA, "Alpha", selected: true).WithCache(IdA, "a1")
             .WithPlaylist(IdB, "Beta").WithCache(IdB, "b1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
 
         Assert.True(manager.CanChangeShuffle);
         Assert.Equal("Alpha", manager.PlaylistTitle);
         Assert.True(manager.IsShuffled);
 
-        Assert.False(manager.ToggleShuffle());
+        manager.SetShuffled(false);
         Assert.False(manager.IsShuffled);
         Assert.False(setup.SavedLibrary().Playlists[0].Shuffle);
         Assert.True(manager.Playlists[1].Shuffle); // Beta is not affected
 
-        Assert.True(manager.ToggleShuffle());
+        manager.SetShuffled(true);
         Assert.True(manager.IsShuffled);
     });
 
@@ -233,7 +230,7 @@ public class ShuffleTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1", "b2"));
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         Assert.False(manager.IsShuffled);
 
         await manager.SelectAsync(IdB);
@@ -255,7 +252,7 @@ public class ShuffleTests
             .WithPlaylist(IdB, "B").WithCache(IdB, "b1");
         var manager = setup.Create();
         await manager.InitializeAsync();
-        await WaitForBackgroundLoadingAsync(manager);
+        await manager.WaitUntilLoadedAsync();
         var raised = 0;
         manager.SequenceChanged += (_, _) => raised++;
 

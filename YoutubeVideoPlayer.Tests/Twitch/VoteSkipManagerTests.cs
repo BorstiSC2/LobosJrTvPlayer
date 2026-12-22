@@ -347,9 +347,12 @@ public class VoteSkipManagerTests
         setup.Time.Advance(Cooldown);
         Assert.Null(setup.Start("other"));
 
+        setup.Stay("b");
+        Assert.Contains("It's a tie so far", setup.VoteSkip.DescribeForChat());
+
         setup.Skip("viewer");
 
-        Assert.Contains("!skip 2, !stay 0", setup.VoteSkip.DescribeForChat());
+        Assert.Contains("!skip is in the lead", setup.VoteSkip.DescribeForChat());
     });
 
     [Fact]
@@ -410,7 +413,7 @@ public class VoteSkipManagerTests
 
         await setup.FinishAsync();
 
-        Assert.StartsWith("The chat voted to stay (!stay 1, !skip 1)", setup.Sent.Last());
+        Assert.Equal($"It's a tie {Dash} \"Boring video\" keeps playing. !voteskip can be used again in 30 minutes.", setup.Sent.Last());
         Assert.False(setup.Votes.IsRunning);
     });
 
@@ -593,7 +596,7 @@ public class VoteSkipManagerTests
         Assert.Null(await skip.ExecuteAsync(Chat.Command("!skip", user: "b")));
         Assert.Null(await stay.ExecuteAsync(Chat.Command("!stay", user: "c")));
 
-        Assert.Contains("!skip 2, !stay 1", setup.VoteSkip.DescribeForChat());
+        Assert.Contains("!skip is in the lead", setup.VoteSkip.DescribeForChat()); // the starter and b against c
     });
 
     [Fact]
@@ -688,7 +691,7 @@ public class VoteSkipManagerTests
         setup.Time.Advance(TimeSpan.FromSeconds(15));
 
         Assert.Equal(
-            $"Vote to skip \"Boring video\": !skip 1, !stay 1 {Dash} skipping needs 3 !skip votes and more !skip than !stay. 0:45 left.",
+            "Vote to skip \"Boring video\": It's a tie so far. Skipping needs a majority and at least 3 !skip votes. 0:45 left.",
             await VoteInfoAsync(setup));
     });
 
@@ -713,7 +716,7 @@ public class VoteSkipManagerTests
         await setup.Votes.StartAsync("mod");
 
         Assert.Equal(
-            $"Vote for the next video! 1) Title a, 2) Title b, 3) Title c {Dash} vote with !vote 1-3. Voting ends 2 minutes after the last option.",
+            $"Vote for the next video! 1) Title a, 2) Title b, 3) Title c. No votes yet {Dash} vote with !vote 1-3. Voting ends 2 minutes after the last option.",
             await VoteInfoAsync(setup));
 
         for (var i = 0; i < SkipVoteManager.OptionCount; i++)
@@ -724,9 +727,10 @@ public class VoteSkipManagerTests
 
         await Async.SettleAsync();
         setup.Time.Advance(TimeSpan.FromSeconds(10));
+        setup.Votes.Vote(ChatUser.From(Chat.Command("!vote 2", user: "b")), 2);
 
         Assert.Equal(
-            $"Vote for the next video! 1) Title a, 2) Title b, 3) Title c {Dash} vote with !vote 1-3. 1:50 left.",
+            $"Vote for the next video! 1) Title a, 2) Title b, 3) Title c. In the lead: \"Title b\" {Dash} vote with !vote 1-3. 1:50 left.",
             await VoteInfoAsync(setup));
     });
 

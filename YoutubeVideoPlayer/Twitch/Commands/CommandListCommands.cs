@@ -8,9 +8,9 @@ namespace YouTubeVideoPlayer.Twitch.Commands
     /// <summary>Builds the chat text of a command list from the commands that are registered at that moment.</summary>
     internal static class CommandList
     {
-        public static string Describe(string heading, IEnumerable<IChatCommand> commands)
+        public static string Describe(string heading, IEnumerable<string> commands)
         {
-            var names = commands.Select(c => "!" + c.Name).ToList();
+            var names = commands.Select(name => "!" + name).ToList();
             return names.Count == 0 ? $"{heading}: none." : $"{heading}: {string.Join(", ", names)}";
         }
     }
@@ -40,7 +40,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         public TimeSpan Cooldown { get; }
 
         public Task<string?> ExecuteAsync(ChatCommandContext context) =>
-            Task.FromResult<string?>(CommandList.Describe("Commands", _commands().Where(c => !c.IsHidden && !c.RequiresModerator && !ReferenceEquals(c, this))));
+            Task.FromResult<string?>(CommandList.Describe("Commands", _commands().Where(c => !c.IsHidden && !c.RequiresModerator && !ReferenceEquals(c, this)).Select(c => c.Name)));
     }
 
     /// <summary>
@@ -68,6 +68,15 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         public TimeSpan Cooldown { get; }
 
         public Task<string?> ExecuteAsync(ChatCommandContext context) =>
-            Task.FromResult<string?>(CommandList.Describe("Moderator commands", _commands().Where(c => !c.IsHidden && c.RequiresModerator && !ReferenceEquals(c, this))));
+            Task.FromResult<string?>(CommandList.Describe("Moderator commands", _commands().Where(c => !c.IsHidden && !ReferenceEquals(c, this)).SelectMany(ForModerators)));
+
+        /// <summary>The command itself, or only its part for moderators ("shuffle on/off"); nothing if it has none.</summary>
+        private static IEnumerable<string> ForModerators(IChatCommand command)
+        {
+            if (command.RequiresModerator)
+                yield return command.Name;
+            else if (command is IModeratorOption option)
+                yield return $"{command.Name} {option.Usage}";
+        }
     }
 }

@@ -87,13 +87,13 @@ public class CommandHelpTests
         Assert.Equal(new[] { expected }, Ask("!commandhelp !forceskip", moderator: true));
     }
 
-    /// <summary>The ballots (<c>!vote</c>, <c>!skip</c>, <c>!stay</c>) are explained by the vote itself, when they are needed.</summary>
+    /// <summary>The ballots (<c>!vote</c>, <c>!skip</c>, <c>!stay</c>): not in the command lists, but explained when asked for.</summary>
     [Theory]
     [InlineData("!commandhelp stay")]
     [InlineData("!commandhelp !stay")]
-    public void AHiddenCommand_GetsNoReply(string text)
+    public void AHiddenCommand_IsDescribedToo(string text)
     {
-        Assert.Empty(Ask(text));
+        Assert.Equal(new[] { "!stay: Your vote to keep watching." }, Ask(text));
     }
 
     [Fact]
@@ -107,9 +107,10 @@ public class CommandHelpTests
     [InlineData("!commandhelp nosuchcommand")]
     [InlineData("!commandhelp !")]
     [InlineData("!commandhelp play")] // only whole names match
-    public void AnUnknownName_GetsNoReply(string text)
+    [InlineData("!commandhelp /ban@somebody")]
+    public void AnUnknownName_GetsAHint_WithoutRepeatingIt(string text)
     {
-        Assert.Empty(Ask(text));
+        Assert.Equal(new[] { "I don't know that command. Type !vodcommands to see all the commands." }, Ask(text));
     }
 
     [Fact]
@@ -134,7 +135,7 @@ public class CommandHelpTests
         var types = typeof(IChatCommand).Assembly.GetTypes()
             .Where(t => typeof(IChatCommand).IsAssignableFrom(t) && t is { IsClass: true, IsAbstract: false })
             .ToList();
-        Assert.True(types.Count >= 24, $"Only {types.Count} commands found.");
+        Assert.True(types.Count >= 21, $"Only {types.Count} commands found.");
 
         foreach (var type in types)
         {

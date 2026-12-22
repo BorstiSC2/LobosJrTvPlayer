@@ -51,9 +51,6 @@ namespace YouTubeVideoPlayer.Twitch
                 }
                 else
                 {
-                    if (fromVersion == TwitchSettingsMigration.CurrentVersion)
-                        migrated = TwitchSettingsMigration.RenamePreReleaseKeys(migrated);
-
                     var added = new List<string>();
                     migrated = JsonSettings.AddMissing(migrated, TwitchSettings.DefaultJson(), added);
                     if (fromVersion < TwitchSettingsMigration.CurrentVersion)
