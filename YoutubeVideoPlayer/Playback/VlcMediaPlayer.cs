@@ -78,6 +78,9 @@ namespace YouTubeVideoPlayer.Playback
         /// <summary>The LibVLC player, to attach to a <c>VideoView</c>.</summary>
         public MediaPlayer MediaPlayer { get; }
 
+        /// <summary>The LibVLC instance, shared with the audio cue player (<c>VlcClipPlayer</c>), which must be disposed first.</summary>
+        internal LibVLC LibVLC => _libVLC;
+
         public bool IsPlaying => !_disposed && MediaPlayer.State == VLCState.Playing;
 
         public string State => _disposed ? "Disposed" : MediaPlayer.State.ToString();

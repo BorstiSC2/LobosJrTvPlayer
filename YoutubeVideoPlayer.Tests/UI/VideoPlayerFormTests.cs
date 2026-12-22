@@ -185,6 +185,25 @@ public class VideoPlayerFormTests
         return Task.CompletedTask;
     }, sta: true);
 
+    /// <summary>On a scaled display the text is wider than a fixed width: "YouTube sign-in" was wrapped and cut off.</summary>
+    [Fact]
+    public void TheButtonsAreWideEnoughForTheirText_AlsoWithALargerFont() => UiContext.Run(async () =>
+    {
+        using var app = new App(youtubeSignIn: new SignInWindows().Create);
+        await app.ShowAsync();
+        var signIn = app.Form.Button("YouTube sign-in");
+        using var larger = new Font(signIn.Font.FontFamily, signIn.Font.Size * 2);
+
+        signIn.Parent!.Font = larger;
+
+        foreach (var text in new[] { "Play", "Playlists", "Next", "Fullscreen", "Borderless", "YouTube sign-in" })
+        {
+            var button = app.Form.Button(text);
+            Assert.True(button.Width > TextRenderer.MeasureText(text, button.Font).Width, $"{text}: {button.Width} px");
+            Assert.True(button.Width >= 100);
+        }
+    }, sta: true);
+
     [Fact]
     public void TheSignInButton_OpensTheWindow_AndOnlyOneAtATime() => UiContext.Run(async () =>
     {
@@ -1017,6 +1036,8 @@ public class VideoPlayerFormTests
     public void TheCard_ShowsTheVideoWhenItStarts_AndSlidesOutAfterItsTime() => UiContext.Run(async () =>
     {
         using var app = new App();
+        var reported = new List<bool>(); // to the audio cues
+        ((INowPlayingCardEvents)app.Form).NowPlayingCardShowingChanged += (_, showing) => reported.Add(showing);
         await app.ShowAsync();
         Assert.False(app.Card.Showing); // standing by: the strip says "Ready"
 
@@ -1032,6 +1053,7 @@ public class VideoPlayerFormTests
 
         app.NowPlaying.Show(); // what !current does
         Assert.True(app.Card.Showing);
+        Assert.Equal(new[] { true, false, true }, reported);
     }, sta: true);
 
     [Fact]

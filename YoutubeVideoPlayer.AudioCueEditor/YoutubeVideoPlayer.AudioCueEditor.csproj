@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The editor for audiocues.json: its own program, built into the player's folder (the player's project references it). -->
+  <PropertyGroup>
+	<OutputType>WinExe</OutputType>
+	<TargetFramework>net10.0-windows</TargetFramework>
+	<UseWindowsForms>true</UseWindowsForms>
+	<Nullable>enable</Nullable>
+	<AssemblyName>AudioCueEditor</AssemblyName>
+	<RootNamespace>YouTubeVideoPlayer.CueEditor</RootNamespace>
+	<Platforms>AnyCPU;x64</Platforms>
+	<ApplicationIcon>..\YoutubeVideoPlayer\LobosJrTvTwitchIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\YoutubeVideoPlayer\LobosJrTvTwitchIcon.ico" LogicalName="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\YoutubeVideoPlayer.Common\YoutubeVideoPlayer.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="YouTubeVideoPlayer.Tests" />
+  </ItemGroup>
+</Project>

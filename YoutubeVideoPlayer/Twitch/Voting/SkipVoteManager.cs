@@ -21,7 +21,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     /// <see cref="VoteOptionFinder"/>, the countdown from <see cref="VoteCountdown"/>, the ballots are kept in a
     /// <see cref="BallotBox{TChoice}"/>.
     /// </remarks>
-    public sealed class SkipVoteManager : INextVideoVote, IDisposable
+    public sealed class SkipVoteManager : INextVideoVote, IVoteLifecycle, IDisposable
     {
         /// <summary>How many videos a vote offers.</summary>
         public const int OptionCount = 3;
@@ -88,6 +88,17 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         public bool IsRunning => _session != null;
 
         public event EventHandler? DisplayChanged;
+
+        /// <inheritdoc/>
+        public event EventHandler<VoteCountdownStarted>? CountdownStarted;
+
+        /// <inheritdoc/>
+        public event EventHandler<VoteEnded>? Ended;
+
+        /// <inheritdoc/>
+        public event EventHandler<VoteKind>? Cancelled;
+
+        private static VoteKind KindOf(VoteSession session) => session.AfterCurrent ? VoteKind.VideoAfterCurrent : VoteKind.NextVideo;
 
         /// <summary>
         /// The running vote for the vote ticker; <c>null</c> without one. While the options are still being looked up it has
@@ -286,6 +297,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 session.Hold.Until = session.EndsAt;
 
             OnDisplayChanged();
+            session.CountdownRunning = true;
+            CountdownStarted?.Invoke(this, new VoteCountdownStarted(KindOf(session), session.Duration, session.EndsAt.Value));
 
             // Remind the chat halfway through longer votes; the ticker shows the vote is ending from the same moment.
             await VoteCountdown.RunAsync(session.Duration, _time, async left =>
@@ -303,7 +316,9 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             session.Hold = null;
             try
             {
+                session.Decided = true;
                 EndSession(session);
+                Ended?.Invoke(this, new VoteEnded(KindOf(session), null));
                 var (winner, message) = DetermineWinner(session);
                 _log.Log($"Skip vote finished: {message}");
 
@@ -401,6 +416,12 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             if (wasShown)
                 OnDisplayChanged();
+
+            if (session.CountdownRunning && !session.Decided)
+            {
+                session.CountdownRunning = false;
+                Cancelled?.Invoke(this, KindOf(session));
+            }
         }
 
         /// <summary>
@@ -475,6 +496,12 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             /// <summary>When the countdown ends; <c>null</c> until it has started (the options are still being posted).</summary>
             public DateTimeOffset? EndsAt { get; set; }
+
+            /// <summary><see cref="CountdownStarted"/> was raised, and neither <see cref="Ended"/> nor <see cref="Cancelled"/> yet.</summary>
+            public bool CountdownRunning { get; set; }
+
+            /// <summary>The countdown is over and the winner is being determined (the session ends with a result).</summary>
+            public bool Decided { get; set; }
 
             /// <summary>The vote is about the video after the current one; the winner is queued, not played at once.</summary>
             public bool AfterCurrent { get; }

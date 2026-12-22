@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What the player and the audio cue editor share: the log, the JSON helpers and the audio cue settings. -->
+  <PropertyGroup>
+	<TargetFramework>net10.0-windows</TargetFramework>
+	<Nullable>enable</Nullable>
+	<AssemblyName>YouTubeVideoPlayer.Common</AssemblyName>
+	<RootNamespace>YouTubeVideoPlayer</RootNamespace>
+	<Platforms>AnyCPU;x64</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+	<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="YouTubeVideoPlayer" />
+    <InternalsVisibleTo Include="AudioCueEditor" />
+    <InternalsVisibleTo Include="YouTubeVideoPlayer.Tests" />
+  </ItemGroup>
+</Project>

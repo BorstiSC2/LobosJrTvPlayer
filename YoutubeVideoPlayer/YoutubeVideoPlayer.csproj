@@ -8,9 +8,9 @@
 	<AssemblyName>YouTubeVideoPlayer</AssemblyName>
 	<RootNamespace>YouTubeVideoPlayer</RootNamespace>
 	<Platforms>AnyCPU;x64</Platforms>
-	<AssemblyVersion>2.4.1</AssemblyVersion>
-	<FileVersion>2.4.1</FileVersion>
-	<InformationalVersion>2.4.1</InformationalVersion>
+	<AssemblyVersion>2.5.0</AssemblyVersion>
+	<FileVersion>2.5.0</FileVersion>
+	<InformationalVersion>2.5.0</InformationalVersion>
 	<ApplicationIcon>LobosJrTvTwitchIcon.ico</ApplicationIcon>
 	<!-- Declares Windows 8 to 11: needed for the layered child window of the "now playing" card. -->
 	<ApplicationManifest>app.manifest</ApplicationManifest>
@@ -32,6 +32,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\YoutubeVideoPlayer.Common\YoutubeVideoPlayer.Common.csproj" />
+    <!-- The audio cue editor is its own program; referenced so that AudioCueEditor.exe is built into the player's folder. -->
+    <ProjectReference Include="..\YoutubeVideoPlayer.AudioCueEditor\YoutubeVideoPlayer.AudioCueEditor.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="YouTubeVideoPlayer.Tests" />
   </ItemGroup>
 
@@ -46,6 +52,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Update="twitchsettings.example.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- A sample for audiocues.json (the player creates an empty one; the editor changes it). -->
+    <None Update="audiocues.example.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <!-- The wolf avatars of the overlays (AvatarSet), next to the exe so another picture needs no rebuild. -->
