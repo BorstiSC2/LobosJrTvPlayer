@@ -1,13 +1,12 @@
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using YouTubeVideoPlayer.Playlists;
 using YouTubeVideoPlayer.Tests.TestSupport;
-using YouTubeVideoPlayer.Twitch;
 using YouTubeVideoPlayer.Twitch.Commands;
 
 namespace YouTubeVideoPlayer.Tests.Twitch;
 
+/// <summary><c>!shuffle</c>; what all three on/off commands have in common is in <see cref="SwitchCommandTests"/>.</summary>
 public class ShuffleCommandTests
 {
     private static IShuffleControl Control(bool shuffled, string? title = "Lets Play", bool canChange = true)
@@ -16,133 +15,65 @@ public class ShuffleCommandTests
         control.IsShuffled.Returns(shuffled);
         control.PlaylistTitle.Returns(title);
         control.CanChangeShuffle.Returns(canChange);
+        control.When(c => c.SetShuffled(Arg.Any<bool>())).Do(call => control.IsShuffled.Returns(call.Arg<bool>()));
         return control;
     }
 
-    [Fact]
-    public void Metadata_TheStatusIsForEverybody_TheToggleOnlyForModeratorsBroadcasterAndPrivilegedUsers()
-    {
-        var control = Control(true);
-        IChatCommand[] commands =
-        {
-            new ShuffleStatusCommand(control, TimeSpan.FromSeconds(3)),
-            new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.FromSeconds(3))
-        };
-
-        Assert.Equal(new[] { "shufflestatus", "toggleshuffle" }, commands.Select(c => c.Name));
-        Assert.False(commands[0].RequiresModerator);
-        Assert.True(commands[1].RequiresModerator);
-        Assert.All(commands, c => Assert.Equal(TimeSpan.FromSeconds(3), c.Cooldown));
-    }
+    private static Task<string?> RunAsync(IShuffleControl control, string text) =>
+        new ShuffleCommand(TestLog.Null, control, TimeSpan.Zero).ExecuteAsync(Chat.Command(text, moderator: true));
 
     [Theory]
     [InlineData(true, "Shuffle is ON for \"Lets Play\": the videos play in random order.")]
     [InlineData(false, "Shuffle is OFF for \"Lets Play\": the videos play in playlist order.")]
-    public async Task Status_SaysWhetherThePlaylistIsShuffled(bool shuffled, string expected)
+    public async Task WithoutAnArgument_SaysWhetherThePlaylistIsShuffled_AndChangesNothing(bool shuffled, string expected)
     {
-        var command = new ShuffleStatusCommand(Control(shuffled), TimeSpan.Zero);
+        var control = Control(shuffled);
 
-        Assert.Equal(expected, await command.ExecuteAsync(Chat.Command("!shufflestatus", moderator: true)));
+        Assert.Equal(expected, await RunAsync(control, "!shuffle"));
+        control.DidNotReceiveWithAnyArgs().SetShuffled(default);
     }
 
     [Fact]
-    public async Task Status_DoesNotChangeAnything()
+    public async Task WithoutPlaylistTitle_SaysTheCurrentPlaylist()
     {
-        var control = Control(true);
-
-        await new ShuffleStatusCommand(control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!shufflestatus"));
-
-        control.DidNotReceive().ToggleShuffle();
+        Assert.Equal(
+            "Shuffle is OFF for the current playlist: the videos play in playlist order.",
+            await RunAsync(Control(false, title: " "), "!shuffle"));
     }
 
-    [Fact]
-    public async Task Status_ForAllPlaylistsCombined_ExplainsThatTheyAlwaysPlayInRandomOrder()
+    [Theory]
+    [InlineData(true, "!shuffle off", "Shuffle is now OFF for \"Lets Play\": the videos play in playlist order.")]
+    [InlineData(false, "!shuffle on", "Shuffle is now ON for \"Lets Play\": the videos play in random order.")]
+    public async Task OnAndOff_ChangeTheOrder_AndPostTheNewStatus(bool before, string text, string expected)
     {
-        var command = new ShuffleStatusCommand(Control(true, title: null, canChange: false), TimeSpan.Zero);
+        var control = Control(before);
 
-        var reply = await command.ExecuteAsync(Chat.Command("!shufflestatus"));
+        Assert.Equal(expected, await RunAsync(control, text));
+        control.Received(1).SetShuffled(!before);
+    }
 
+    [Theory]
+    [InlineData("!shuffle")]
+    [InlineData("!shuffle on")]
+    [InlineData("!shuffle off")]
+    public async Task ForAllPlaylistsCombined_ChangesNothing_AndExplainsWhy(string text)
+    {
+        var control = Control(true, title: null, canChange: false);
+
+        var reply = await RunAsync(control, text);
+
+        control.DidNotReceiveWithAnyArgs().SetShuffled(default);
         Assert.Equal("All playlists are combined and always play in random order. Select a single playlist to change the order.", reply);
     }
 
     [Fact]
-    public async Task Status_WithoutPlaylistTitle_SaysTheCurrentPlaylist()
+    public async Task WhenSavingFails_SaysSoInsteadOfClaimingASuccess()
     {
-        var command = new ShuffleStatusCommand(Control(false, title: " "), TimeSpan.Zero);
+        var control = Substitute.For<IShuffleControl>();
+        control.IsShuffled.Returns(true);
+        control.CanChangeShuffle.Returns(true);
+        control.When(c => c.SetShuffled(false)).Throw(new IOException("disk full"));
 
-        Assert.Equal(
-            "Shuffle is OFF for the current playlist: the videos play in playlist order.",
-            await command.ExecuteAsync(Chat.Command("!shufflestatus")));
+        Assert.Equal("The shuffle setting could not be changed.", await RunAsync(control, "!shuffle off"));
     }
-
-    [Theory]
-    [InlineData(true, false, "Shuffle is now OFF for \"Lets Play\": the videos play in playlist order.")]
-    [InlineData(false, true, "Shuffle is now ON for \"Lets Play\": the videos play in random order.")]
-    public async Task Toggle_SwitchesTheOrder_AndPostsTheNewStatus(bool before, bool after, string expected)
-    {
-        var control = Control(before);
-        control.ToggleShuffle().Returns(_ =>
-        {
-            control.IsShuffled.Returns(after); // what the playlist manager does
-            return after;
-        });
-
-        var reply = await new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle", moderator: true));
-
-        control.Received(1).ToggleShuffle();
-        Assert.Equal(expected, reply);
-    }
-
-    [Fact]
-    public async Task Toggle_ForAllPlaylistsCombined_ChangesNothingAndExplainsWhy()
-    {
-        var control = Control(true, title: null, canChange: false);
-
-        var reply = await new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle"));
-
-        control.DidNotReceive().ToggleShuffle();
-        Assert.Contains("always play in random order", reply);
-        Assert.Contains("Select a single playlist", reply);
-    }
-
-    [Fact]
-    public async Task Toggle_WhenSavingFails_SaysSoInsteadOfClaimingASuccess()
-    {
-        var control = Control(true);
-        control.ToggleShuffle().Throws(new IOException("disk full"));
-
-        var reply = await new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero).ExecuteAsync(Chat.Command("!toggleshuffle"));
-
-        Assert.Equal("The shuffle setting could not be changed.", reply);
-    }
-
-    [Fact]
-    public void EverybodyCanAskTheStatus_OnlyModeratorsBroadcasterAndPrivilegedUsersCanToggle_ThroughTheCommandManager() => UiContext.Run(async () =>
-    {
-        var chat = Chat.Channel(out var sent);
-        var control = Control(true);
-        control.ToggleShuffle().Returns(false);
-        using var manager = new ChatCommandManager(TestLog.Null, 
-            chat,
-            new IChatCommand[] { new ShuffleStatusCommand(control, TimeSpan.Zero), new ToggleShuffleCommand(TestLog.Null, control, TimeSpan.Zero) },
-            new[] { "friend" },
-            new FakeTimeProvider());
-
-        chat.Say("!toggleshuffle", user: "viewer");
-        await Async.SettleAsync();
-        Assert.Empty(sent);
-        control.DidNotReceive().ToggleShuffle();
-
-        chat.Say("!shufflestatus", user: "viewer"); // read-only: everybody may ask
-        await Async.SettleAsync();
-        Assert.Single(sent);
-
-        chat.Say("!shufflestatus", user: "viewer2", moderator: true);
-        chat.Say("!toggleshuffle", user: "streamer", broadcaster: true);
-        chat.Say("!toggleshuffle", user: "friend"); // listed in privilegedUsers
-        await Async.SettleAsync();
-
-        Assert.Equal(4, sent.Count);
-        control.Received(2).ToggleShuffle();
-    });
 }

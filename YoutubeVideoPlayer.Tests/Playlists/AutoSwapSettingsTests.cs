@@ -417,7 +417,7 @@ public class AutoSwapSettingsTests
         var manager = await LoadAsync(setup, new FakeTimeProvider(Start));
         var playlistSwitch = (IPlaylistSwitch)manager;
 
-        Assert.True(playlistSwitch.ToggleRandomOrder());
+        playlistSwitch.SetRandomOrder(true);
         Assert.True(playlistSwitch.RandomOrder);
         var titles = new HashSet<string>();
         for (var i = 0; i < 40; i++)
@@ -428,7 +428,8 @@ public class AutoSwapSettingsTests
         }
 
         Assert.Equal(3, titles.Count);
-        Assert.False(playlistSwitch.ToggleRandomOrder());
+        playlistSwitch.SetRandomOrder(false);
+        Assert.False(playlistSwitch.RandomOrder);
     });
 
     [Fact]

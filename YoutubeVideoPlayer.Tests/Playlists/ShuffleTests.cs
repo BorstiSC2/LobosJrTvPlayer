@@ -193,17 +193,17 @@ public class ShuffleTests
         Assert.True(manager.IsShuffled);
         Assert.False(manager.CanChangeShuffle);
         Assert.Null(manager.PlaylistTitle);
-        Assert.Throws<InvalidOperationException>(() => manager.ToggleShuffle());
+        Assert.Throws<InvalidOperationException>(() => manager.SetShuffled(false));
         var picks = Enumerable.Range(0, 200).Select(_ => manager.TryGetNextVideoId("a1", out var id) ? id : null).Distinct().ToList();
         Assert.True(picks.Count > 2); // not just the one video after "a1"
     });
 
     #endregion
 
-    #region Toggling
+    #region Changing the order
 
     [Fact]
-    public void ToggleShuffle_SwitchesTheSelectedPlaylist_AndReturnsTheNewValue() => UiContext.Run(async () =>
+    public void SetShuffled_ChangesAndSavesTheSelectedPlaylist() => UiContext.Run(async () =>
     {
         using var setup = new PlaylistSetup()
             .WithPlaylist(IdA, "Alpha", selected: true).WithCache(IdA, "a1")
@@ -216,12 +216,12 @@ public class ShuffleTests
         Assert.Equal("Alpha", manager.PlaylistTitle);
         Assert.True(manager.IsShuffled);
 
-        Assert.False(manager.ToggleShuffle());
+        manager.SetShuffled(false);
         Assert.False(manager.IsShuffled);
         Assert.False(setup.SavedLibrary().Playlists[0].Shuffle);
         Assert.True(manager.Playlists[1].Shuffle); // Beta is not affected
 
-        Assert.True(manager.ToggleShuffle());
+        manager.SetShuffled(true);
         Assert.True(manager.IsShuffled);
     });
 

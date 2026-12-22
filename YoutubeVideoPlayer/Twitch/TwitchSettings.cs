@@ -104,6 +104,8 @@ namespace YouTubeVideoPlayer.Twitch
         /// <summary>
         /// Seconds per command (0 turns a cooldown off). Each command has its own, except the moderator commands that change
         /// what plays, which share one timer: a second one right after the first would stack up (two skips at once).
+        /// <c>!shuffle</c>, <c>!playlistshuffle</c> and <c>!autovote</c> have two timers of the same length: asking for the
+        /// state does not block a moderator's <c>on</c> or <c>off</c>.
         /// <c>!forcevoteskip</c>, <c>!cancelvote</c> and the ballots have none (a running vote blocks them anyway).
         /// </summary>
         public sealed class CommandCooldownSettings
@@ -121,17 +123,11 @@ namespace YouTubeVideoPlayer.Twitch
             /// <summary>At least 30 seconds.</summary>
             public int VoteInfo { get; set; } = 30;
 
-            public int ShuffleStatus { get; set; } = 3;
+            public int Shuffle { get; set; } = 3;
 
-            public int ToggleShuffle { get; set; } = 3;
+            public int PlaylistShuffle { get; set; } = 3;
 
-            public int PlaylistShuffleStatus { get; set; } = 3;
-
-            public int TogglePlaylistShuffle { get; set; } = 3;
-
-            public int AutoVoteStatus { get; set; } = 5;
-
-            public int ToggleAutoVote { get; set; } = 5;
+            public int AutoVote { get; set; } = 5;
 
             public int Token { get; set; } = 5;
 
@@ -263,12 +259,9 @@ namespace YouTubeVideoPlayer.Twitch
             cooldowns.Playlist = CooldownSeconds(cooldowns.Playlist);
             cooldowns.VoteSkip = CooldownSeconds(cooldowns.VoteSkip);
             cooldowns.VoteInfo = Math.Clamp(cooldowns.VoteInfo, 30, 3600);
-            cooldowns.ShuffleStatus = CooldownSeconds(cooldowns.ShuffleStatus);
-            cooldowns.ToggleShuffle = CooldownSeconds(cooldowns.ToggleShuffle);
-            cooldowns.PlaylistShuffleStatus = CooldownSeconds(cooldowns.PlaylistShuffleStatus);
-            cooldowns.TogglePlaylistShuffle = CooldownSeconds(cooldowns.TogglePlaylistShuffle);
-            cooldowns.AutoVoteStatus = CooldownSeconds(cooldowns.AutoVoteStatus);
-            cooldowns.ToggleAutoVote = CooldownSeconds(cooldowns.ToggleAutoVote);
+            cooldowns.Shuffle = CooldownSeconds(cooldowns.Shuffle);
+            cooldowns.PlaylistShuffle = CooldownSeconds(cooldowns.PlaylistShuffle);
+            cooldowns.AutoVote = CooldownSeconds(cooldowns.AutoVote);
             cooldowns.Token = CooldownSeconds(cooldowns.Token);
             cooldowns.VodCommands = CooldownSeconds(cooldowns.VodCommands);
             cooldowns.ModVodCommands = CooldownSeconds(cooldowns.ModVodCommands);

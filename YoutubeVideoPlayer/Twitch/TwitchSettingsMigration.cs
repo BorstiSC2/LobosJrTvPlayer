@@ -19,14 +19,15 @@ namespace YouTubeVideoPlayer.Twitch
     /// </remarks>
     public static class TwitchSettingsMigration
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
 
         private const string VersionKey = "version";
 
         /// <summary>Each step turns a file of version <c>From</c> into one of version <c>From + 1</c>.</summary>
         private static readonly (int From, Func<JObject, JObject> Apply)[] Steps =
         {
-            (1, FromVersion1)
+            (1, FromVersion1),
+            (2, FromVersion2)
         };
 
         /// <summary>The version a file says it has; 1 without (or with an unreadable) <c>"version"</c>.</summary>
@@ -151,8 +152,40 @@ namespace YouTubeVideoPlayer.Twitch
         }
 
         /// <summary>
+        /// Version 2 → 3: <c>!shuffle</c>, <c>!playlistshuffle</c> and <c>!autovote</c> replace two commands each, so each
+        /// pair of cooldowns becomes one: the value of the command that told the state, or of the toggle without one.
+        /// Everything else stays as and where it is.
+        /// </summary>
+        private static JObject FromVersion2(JObject old)
+        {
+            var result = (JObject)RenamePreReleaseKeys(old).DeepClone();
+            result[VersionKey] = 3;
+
+            if (result.Property("commandCooldownSeconds", StringComparison.OrdinalIgnoreCase)?.Value is not JObject cooldowns)
+                return result;
+
+            Merge("shuffleStatus", "toggleShuffle", "shuffle");
+            Merge("playlistShuffleStatus", "togglePlaylistShuffle", "playlistShuffle");
+            Merge("autoVoteStatus", "toggleAutoVote", "autoVote");
+            return result;
+
+            void Merge(string status, string toggle, string merged)
+            {
+                var pair = new[] { status, toggle }
+                    .Select(key => cooldowns.Property(key, StringComparison.OrdinalIgnoreCase))
+                    .OfType<JProperty>()
+                    .ToList();
+                var source = pair.FirstOrDefault(p => p.Value.Type != JTokenType.Null);
+                if (source != null && cooldowns.Property(merged, StringComparison.OrdinalIgnoreCase) == null)
+                    source.AddBeforeSelf(new JProperty(merged, source.Value.DeepClone()));
+
+                pair.ForEach(p => p.Remove());
+            }
+        }
+
+        /// <summary>
         /// Keys of version 2 that were renamed before version 2 was released (a file written by a development build): the
-        /// value moves to the new name, unless that is there already. Returns the file unchanged if there is nothing to do.
+        /// value moves to the new name, unless that is there already. Part of the step from version 2 to 3. Returns the file unchanged if there is nothing to do.
         /// </summary>
         public static JObject RenamePreReleaseKeys(JObject settings)
         {
@@ -165,7 +198,7 @@ namespace YouTubeVideoPlayer.Twitch
                     continue;
 
                 if (ReferenceEquals(result, settings))
-                    result = (JObject)settings.DeepClone(); // the caller compares with the original to decide on writing
+                    result = (JObject)settings.DeepClone(); // the original stays as it is
 
                 var property = result.Property(old.Name)!;
                 property.AddAfterSelf(new JProperty(to, property.Value.DeepClone()));

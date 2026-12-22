@@ -189,16 +189,13 @@ namespace YouTubeVideoPlayer.Playlists
             PlaylistsChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        /// <summary>Switches the order of the selected playlist and returns the new value of <see cref="IsShuffled"/>.</summary>
+        /// <summary>Sets and saves the order of the selected playlist (<see cref="IsShuffled"/>).</summary>
         /// <exception cref="InvalidOperationException">All playlists are combined, so there is no single playlist to change.</exception>
-        public bool ToggleShuffle()
+        public void SetShuffled(bool shuffled)
         {
-            var playlist = SelectedPlaylist;
-            if (playlist == null)
-                throw new InvalidOperationException("Shuffle cannot be changed while all playlists are combined.");
-
-            SetShuffle(playlist.Key, !playlist.Shuffle);
-            return playlist.Shuffle;
+            var playlist = SelectedPlaylist
+                ?? throw new InvalidOperationException("Shuffle cannot be changed while all playlists are combined.");
+            SetShuffle(playlist.Key, shuffled);
         }
 
         public bool Contains(string playlistKey) => Find(playlistKey) != null;
@@ -341,11 +338,7 @@ namespace YouTubeVideoPlayer.Playlists
 
         bool IPlaylistSwitch.RandomOrder => RandomSwapOrder;
 
-        bool IPlaylistSwitch.ToggleRandomOrder()
-        {
-            SetRandomSwapOrder(!RandomSwapOrder);
-            return RandomSwapOrder;
-        }
+        void IPlaylistSwitch.SetRandomOrder(bool random) => SetRandomSwapOrder(random);
 
         async Task<string?> IPlaylistSwitch.SwitchToNextPlaylistAsync() =>
             (await SwitchToNextAsync(keepCurrentVideo: false))?.Title;

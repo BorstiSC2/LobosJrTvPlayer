@@ -17,7 +17,7 @@ public class TwitchSettingsMigrationTests
         Assert.True(JToken.DeepEquals(JObject.Parse(expected), actual), actual.ToString());
 
     [Fact]
-    public void AFullVersion1File_BecomesTheVersion2Layout()
+    public void AFullVersion1File_BecomesTheCurrentLayout()
     {
         var result = Migrate("""
             {
@@ -45,7 +45,7 @@ public class TwitchSettingsMigrationTests
         Assert.Equal(1, from);
         AssertJson("""
             {
-              "version": 2,
+              "version": 3,
               "enabled": false,
               "vodChannel": "chan",
               "signIn": { "clientId": "cid", "botLogin": "bot", "oauthToken": "oauth:x" },
@@ -54,8 +54,7 @@ public class TwitchSettingsMigrationTests
                 "playbackControl": 3,
                 "current": 2, "playlist": 2, "voteSkip": 2,
                 "voteInfo": 12,
-                "shuffleStatus": 4, "toggleShuffle": 4, "playlistShuffleStatus": 4, "togglePlaylistShuffle": 4,
-                "autoVoteStatus": 1, "toggleAutoVote": 1, "token": 1, "vodCommands": 1, "modVodCommands": 1, "commandHelp": 1
+                "shuffle": 4, "playlistShuffle": 4, "autoVote": 1, "token": 1, "vodCommands": 1, "modVodCommands": 1, "commandHelp": 1
               },
               "forceVoteSkip": { "durationSeconds": 5 },
               "autoVote": { "leadTimeSeconds": 400, "durationSeconds": 300 },
@@ -77,7 +76,7 @@ public class TwitchSettingsMigrationTests
 
         AssertJson("""
             {
-              "version": 2,
+              "version": 3,
               "vodChannel": "chan",
               "commandCooldownSeconds": { "current": 9, "playlist": 9, "voteSkip": 9 },
               "autoVote": { "leadTimeSeconds": 400, "durationSeconds": 300 },
@@ -115,7 +114,7 @@ public class TwitchSettingsMigrationTests
     }
 
     [Theory]
-    [InlineData("""{ "version": 2, "channel": "chan" }""", 2)]
+    [InlineData("""{ "version": 3, "channel": "chan" }""", 3)]
     [InlineData("""{ "version": 7, "channel": "chan" }""", 7)]
     public void ACurrentOrNewerFile_IsLeftAsItIs(string json, int version)
     {
@@ -160,12 +159,64 @@ public class TwitchSettingsMigrationTests
 
         AssertJson("""
             {
-              "version": 2,
+              "version": 3,
               "forceVoteSkip": { "durationSeconds": 90 },
               "autoVote": { "leadTimeSeconds": 400, "durationSeconds": 300 },
               "voteSkip": { "durationSeconds": 120, "requiredPercent": 65, "cooldownMinutes": 20, "nextVideoVoteDurationSeconds": 120 }
             }
             """, result); // the old timings are gone, not kept as unknown keys; !forcevoteskip keeps its length
+    }
+
+    [Fact]
+    public void AVersion2File_GetsOneCooldownPerSwitch_AndKeepsEverythingElseInItsPlace()
+    {
+        var result = Migrate("""
+            {
+              "version": 2,
+              "vodChannel": "chan",
+              "commandCooldownSeconds": {
+                "current": 5,
+                "shuffleStatus": 4, "toggleShuffle": 4,
+                "playlistShuffleStatus": 6, "togglePlaylistShuffle": 1,
+                "autoVoteStatus": null, "toggleAutoVote": 8,
+                "token": 7
+              },
+              "autoVote": { "leadTimeSeconds": 600 },
+              "_note": "mine"
+            }
+            """, out var from);
+
+        Assert.Equal(2, from);
+        AssertJson("""
+            {
+              "version": 3,
+              "vodChannel": "chan",
+              "commandCooldownSeconds": { "current": 5, "shuffle": 4, "playlistShuffle": 6, "autoVote": 8, "token": 7 },
+              "autoVote": { "leadTimeSeconds": 600 },
+              "_note": "mine"
+            }
+            """, result);
+        Assert.Equal(
+            new[] { "current", "shuffle", "playlistShuffle", "autoVote", "token" },
+            ((JObject)result["commandCooldownSeconds"]!).Properties().Select(p => p.Name));
+    }
+
+    [Fact]
+    public void AVersion2File_WithoutTheOldCooldowns_OnlyGetsTheVersion()
+    {
+        AssertJson("""{ "version": 3, "enabled": true }""", Migrate("""{ "version": 2, "enabled": true }""", out _));
+        AssertJson(
+            """{ "version": 3, "commandCooldownSeconds": { "shuffle": 9 } }""",
+            Migrate("""{ "version": 2, "commandCooldownSeconds": { "ToggleShuffle": 9 } }""", out _));
+        AssertJson(
+            """{ "version": 3, "commandCooldownSeconds": 5 }""", // damaged: left for the loading to report
+            Migrate("""{ "version": 2, "commandCooldownSeconds": 5 }""", out _));
+    }
+
+    [Fact]
+    public void AVersion2File_OfADevelopmentBuild_GetsItsChannelRenamed()
+    {
+        AssertJson("""{ "version": 3, "vodChannel": "chan" }""", Migrate("""{ "version": 2, "channel": "chan" }""", out _));
     }
 
     // ----- Adding the missing settings -----

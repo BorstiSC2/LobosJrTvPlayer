@@ -101,17 +101,22 @@ namespace YouTubeVideoPlayer.Twitch
             if (!_commands.TryGetValue(context.Name, out var command))
                 return;
 
+            // The part of a command that is only for moderators ("on" and "off"), or null if it is not used here.
+            var option = command is IModeratorOption candidate && candidate.IsUsedIn(context) ? candidate.Usage : null;
+            var label = option == null ? command.Name : $"{command.Name} {option}";
+
             // Commands that need moderator rights are ignored silently for everybody else.
-            if (command.RequiresModerator && !IsPrivileged(context))
+            if ((command.RequiresModerator || option != null) && !IsPrivileged(context))
             {
-                _log.Log($"Ignored !{command.Name} from {context.Username}: not a moderator.");
+                _log.Log($"Ignored !{label} from {context.Username}: not a moderator.");
                 return;
             }
 
             if (command.Cooldown > TimeSpan.Zero)
             {
                 var group = command.CooldownGroup;
-                var key = string.IsNullOrEmpty(group) ? command.Name : "group:" + group;
+                // The part for moderators has a timer of its own, so a viewer who asks for the state does not block it.
+                var key = string.IsNullOrEmpty(group) ? label : "group:" + group;
                 var now = _time.GetUtcNow();
                 if (_lastExecutionUtc.TryGetValue(key, out var last) && now - last < command.Cooldown)
                 {
@@ -122,7 +127,7 @@ namespace YouTubeVideoPlayer.Twitch
                 }
 
                 _lastExecutionUtc[key] = now;
-                _log.Log($"Executing !{command.Name} for {context.Username}.");
+                _log.Log($"Executing !{label} for {context.Username}.");
             }
 
             var reply = await command.ExecuteAsync(context);

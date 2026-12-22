@@ -4,7 +4,7 @@ namespace YouTubeVideoPlayer.Playlists
 {
     /// <summary>
     /// Changes to the next playlist (implemented by <see cref="PlaylistManager"/>); what the chat commands
-    /// <c>!skipplaylist</c>, <c>!playlistshufflestatus</c> and <c>!toggleplaylistshuffle</c> work with.
+    /// <c>!skipplaylist</c> and <c>!playlistshuffle</c> work with.
     /// </summary>
     public interface IPlaylistSwitch
     {
@@ -19,8 +19,8 @@ namespace YouTubeVideoPlayer.Playlists
         /// </summary>
         bool RandomOrder { get; }
 
-        /// <summary>Switches <see cref="RandomOrder"/>, saves it and returns the new value.</summary>
-        bool ToggleRandomOrder();
+        /// <summary>Changes <see cref="RandomOrder"/> and saves it.</summary>
+        void SetRandomOrder(bool random);
 
         /// <summary>
         /// Switches to the next playlist now (the current video is skipped, as with a switch in the playlist dialog) and
