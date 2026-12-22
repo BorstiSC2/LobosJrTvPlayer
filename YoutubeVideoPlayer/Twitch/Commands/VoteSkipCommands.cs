@@ -6,7 +6,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
 {
     /// <summary>
     /// <c>!voteskip</c> (everyone): asks the chat whether the current video is skipped (<c>!skip</c> / <c>!stay</c>).
-    /// The command's own cooldown only limits the replies; the long wait after a failed vote is kept by the manager.
+    /// The command's own cooldown only limits the replies; the long wait after a vote is kept by the manager.
     /// </summary>
     public sealed class VoteSkipCommand : IChatCommand
     {
@@ -21,7 +21,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
         public string Name => "voteskip";
 
         public string Description =>
-            "Asks chat whether to skip the current video. Everyone answers with !skip or !stay. If enough people want to skip, chat then votes on which video plays next. If not, it can't be used again for a while.";
+            "Asks chat whether to skip the current video. Everyone answers with !skip or !stay. If enough people want to skip, chat then votes on which video plays next. After a vote, it can't be used again for a while.";
 
         public bool RequiresModerator => false;
 

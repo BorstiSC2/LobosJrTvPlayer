@@ -11,8 +11,8 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     /// <c>!voteskip</c>: any viewer can ask the chat whether the current video is skipped. The chat answers with
     /// <c>!skip</c> or <c>!stay</c>. Skipping needs more <c>!skip</c> than <c>!stay</c> and at least a share
     /// (<see cref="Percent"/>) of the average unique chatters (taken when the vote starts). If it succeeds, the regular
-    /// vote for the next video (<see cref="SkipVoteManager"/>) starts at once. If it fails, <c>!voteskip</c> cannot be
-    /// used for <see cref="Cooldown"/>.
+    /// vote for the next video (<see cref="SkipVoteManager"/>) starts at once. Whatever the result, <c>!voteskip</c>
+    /// cannot be used for <see cref="Cooldown"/> after it.
     /// </summary>
     /// <remarks>
     /// <para>All members must be called on the UI thread (chat commands and player events are delivered there).</para>
@@ -37,7 +37,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         /// <param name="averageChatters">The rolling average of unique chatters (<see cref="ChatActivityTracker.AverageUniqueChatters"/>).</param>
         /// <param name="duration">How long the chat can vote.</param>
-        /// <param name="cooldown">How long <c>!voteskip</c> is blocked after the chat chose to stay.</param>
+        /// <param name="cooldown">How long <c>!voteskip</c> is blocked after a vote with a result.</param>
         /// <param name="percent">The share of the average chatters (1-100) that has to vote <c>!skip</c>.</param>
         public VoteSkipManager(
             ILog log,
@@ -111,7 +111,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
         private void OnDisplayChanged() => DisplayChanged?.Invoke(this, EventArgs.Empty);
 
-        /// <summary>How long <c>!voteskip</c> is still blocked after a vote the chat chose to stay in; zero if it is not.</summary>
+        /// <summary>How long <c>!voteskip</c> is still blocked after the last vote with a result; zero if it is not.</summary>
         public TimeSpan CooldownRemaining
         {
             get
@@ -223,6 +223,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
                 return;
 
             session.Decided = true; // no more ballots
+            _cooldownUntil = _time.GetUtcNow() + Cooldown;
             var (skip, stay) = session.Count();
             Ended?.Invoke(this, new VoteEnded(VoteKind.Skip, skip > stay && skip >= session.Required));
 
@@ -240,7 +241,6 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             }
 
             EndSession(session);
-            _cooldownUntil = _time.GetUtcNow() + Cooldown;
             var again = $"!voteskip can be used again in {VoteFormat.Wait(Cooldown)}.";
             var message = skip > stay
                 ? $"!skip won {skip}:{stay}, but it needed {Votes(session.Required)} – \"{title}\" stays. {again}"

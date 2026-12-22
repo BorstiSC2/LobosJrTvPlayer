@@ -183,7 +183,7 @@ namespace YouTubeVideoPlayer.Twitch
             /// </summary>
             public int RequiredPercent { get; set; } = 65;
 
-            /// <summary>How long nobody can use <c>!voteskip</c> after a vote in which the chat chose to stay (1 to 1440).</summary>
+            /// <summary>How long nobody can use <c>!voteskip</c> after a vote with a result, skip or stay (1 to 1440).</summary>
             public int CooldownMinutes { get; set; } = 30;
 
             /// <summary>

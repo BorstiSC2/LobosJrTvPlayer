@@ -184,7 +184,7 @@ public class VoteSkipManagerTests
     #region Results
 
     [Fact]
-    public void SkipWins_WithEnoughVotes_StartsTheVoteForTheNextVideo_WithoutCooldown() => UiContext.Run(async () =>
+    public void SkipWins_WithEnoughVotes_StartsTheVoteForTheNextVideo_AndTheCooldown() => UiContext.Run(async () =>
     {
         using var setup = new Setup();
         setup.Start("viewer"); // the starter counts as !skip
@@ -198,7 +198,7 @@ public class VoteSkipManagerTests
         Assert.Contains("The chat voted to skip \"Boring video\" (!skip 3, !stay 1)!", setup.Sent);
         Assert.False(setup.VoteSkip.IsRunning);
         Assert.True(setup.Votes.IsRunning);
-        Assert.Equal(TimeSpan.Zero, setup.VoteSkip.CooldownRemaining);
+        Assert.Equal(Cooldown, setup.VoteSkip.CooldownRemaining);
         await setup.Playback.DidNotReceive().SkipAsync();
     });
 
@@ -277,7 +277,7 @@ public class VoteSkipManagerTests
     });
 
     [Fact]
-    public void AfterASuccessfulSkip_VoteSkipCanBeUsedAgain_OnceTheVoteForTheNextVideoIsOver() => UiContext.Run(async () =>
+    public void AfterASuccessfulSkip_VoteSkipIsBlockedForTheCooldown_EvenIfTheVoteForTheNextVideoIsCancelled() => UiContext.Run(async () =>
     {
         using var setup = new Setup();
         setup.Average = 1;
@@ -288,6 +288,9 @@ public class VoteSkipManagerTests
         Assert.StartsWith("A vote is already running", setup.Start("other"));
 
         setup.Votes.Cancel(ChatUser.From(Chat.Command("!cancelvote", user: "mod")));
+        Assert.Equal("!voteskip can be used again in 30 minutes.", setup.Start("other"));
+
+        setup.Time.Advance(Cooldown);
         Assert.Null(setup.Start("other"));
     });
 
@@ -404,7 +407,7 @@ public class VoteSkipManagerTests
         await Async.WaitUntilAsync(() => setup.Sent.Contains("Skipping to the next video."));
 
         await setup.Playback.Received(1).SkipAsync();
-        Assert.Equal(TimeSpan.Zero, setup.VoteSkip.CooldownRemaining);
+        Assert.Equal(Cooldown, setup.VoteSkip.CooldownRemaining);
     });
 
     #endregion
