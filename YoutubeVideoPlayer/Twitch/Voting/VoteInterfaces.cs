@@ -52,6 +52,32 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         string? DescribeForChat();
     }
 
+    /// <summary>A vote's countdown has started.</summary>
+    /// <param name="Duration">The length of the countdown.</param>
+    /// <param name="EndsAt">When it ends, on the manager's clock.</param>
+    public sealed record VoteCountdownStarted(VoteKind Kind, TimeSpan Duration, DateTimeOffset EndsAt);
+
+    /// <summary>A vote ended with a result.</summary>
+    /// <param name="Passed">For a skip vote whether the chat voted to skip; <c>null</c> for a vote for a video (it always has a winner).</param>
+    public sealed record VoteEnded(VoteKind Kind, bool? Passed);
+
+    /// <summary>
+    /// The course of a vote, for whatever follows it (the audio cues): its countdown starts, then it either ends with a
+    /// result or is cancelled. Implemented by <see cref="SkipVoteManager"/> and <see cref="VoteSkipManager"/>; raised on the
+    /// UI thread.
+    /// </summary>
+    public interface IVoteLifecycle
+    {
+        /// <summary>The countdown started (for the vote for a video: once its last option is in the chat).</summary>
+        event EventHandler<VoteCountdownStarted>? CountdownStarted;
+
+        /// <summary>The countdown is over and the result is known (raised before it is acted on).</summary>
+        event EventHandler<VoteEnded>? Ended;
+
+        /// <summary>A vote whose countdown had started ended without a result (cancelled, failed, interrupted, closing).</summary>
+        event EventHandler<VoteKind>? Cancelled;
+    }
+
     /// <summary>The chat vote about skipping the current video (<c>!voteskip</c>, implemented by <see cref="VoteSkipManager"/>).</summary>
     public interface ISkipVote : IVoteDisplay
     {

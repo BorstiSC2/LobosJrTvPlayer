@@ -113,6 +113,9 @@ namespace YouTubeVideoPlayer.Twitch
 
         public VoteRegistry VoteRegistry { get; }
 
+        /// <summary>The watch of the main channel; <c>null</c> without <c>mainChannel</c> in the settings.</summary>
+        public ILiveAlerts? MainChannel => _mainChannel;
+
         /// <summary>
         /// The bot as <paramref name="settings"/> describes it; <c>null</c> if the settings are missing or incomplete (the bot
         /// is off).

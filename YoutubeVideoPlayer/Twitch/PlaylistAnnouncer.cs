@@ -9,49 +9,31 @@ namespace YouTubeVideoPlayer.Twitch
     /// <summary>
     /// Tells the chat when another playlist has begun: after a change of the playlist (an automatic swap,
     /// <c>!skipplaylist</c> or a switch in the playlist dialog) it posts <see cref="MessageFormat"/> as soon as the
-    /// first video of the new playlist starts. Nothing is posted while the bot is not connected.
+    /// first video of the new playlist starts (<see cref="PlaylistBeginDetector"/>). Nothing is posted while the bot is
+    /// not connected.
     /// </summary>
-    /// <remarks>
-    /// The message waits for a video of the new playlist: after an automatic swap the current video still plays to its
-    /// end, and a vote winner from the old playlist may play before the new playlist begins. Must be used on the UI thread.
-    /// </remarks>
+    /// <remarks>Must be used on the UI thread.</remarks>
     public sealed class PlaylistAnnouncer : IDisposable
     {
         internal const string MessageFormat = "New Playlist has begun: {0}";
 
         /// <summary>The name of the selection that combines every playlist.</summary>
-        internal const string AllPlaylistsName = "All playlists";
+        internal const string AllPlaylistsName = PlaylistBeginDetector.AllPlaylistsName;
 
         private readonly ILog _log;
         private readonly IChatChannel _chat;
-        private readonly IPlaylistPool _playlists;
-        private readonly INowPlayingInfo _playback;
-        private string? _pendingTitle;
+        private readonly PlaylistBeginDetector _detector;
 
         public PlaylistAnnouncer(ILog log, IChatChannel chat, IPlaylistPool playlists, INowPlayingInfo playback)
         {
             _log = log;
             _chat = chat;
-            _playlists = playlists;
-            _playback = playback;
-
-            _playlists.PoolChanged += OnPoolChanged;
-            _playback.NowPlayingChanged += OnNowPlayingChanged;
+            _detector = new PlaylistBeginDetector(playlists, playback);
+            _detector.Began += OnBegan;
         }
 
-        private void OnPoolChanged(object? sender, PoolChangedEventArgs e)
+        private void OnBegan(object? sender, string title)
         {
-            // A later change replaces one that has not begun yet: only the playlist that really plays is announced.
-            if (e.SelectionChanged)
-                _pendingTitle = _playlists.PlaylistTitle ?? AllPlaylistsName;
-        }
-
-        private void OnNowPlayingChanged(object? sender, NowPlaying video)
-        {
-            if (_pendingTitle is not { } title || !_playlists.IsInPool(video.VideoId))
-                return;
-
-            _pendingTitle = null;
             if (!_chat.IsConnected)
                 return;
 
@@ -66,8 +48,8 @@ namespace YouTubeVideoPlayer.Twitch
 
         public void Dispose()
         {
-            _playlists.PoolChanged -= OnPoolChanged;
-            _playback.NowPlayingChanged -= OnNowPlayingChanged;
+            _detector.Began -= OnBegan;
+            _detector.Dispose();
         }
     }
 }

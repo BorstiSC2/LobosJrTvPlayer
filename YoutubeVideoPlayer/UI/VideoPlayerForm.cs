@@ -20,7 +20,7 @@ namespace YouTubeVideoPlayer.UI
     /// The control bar is its own control (<see cref="ControlBar"/>), and the rules for the bottom left of the video
     /// (strip or card) are in <see cref="BottomLeftOverlay"/>.
     /// </summary>
-    public partial class VideoPlayerForm : Form
+    public partial class VideoPlayerForm : Form, INowPlayingCardEvents
     {
         private const int VolumeStep = 5;
 
@@ -339,8 +339,15 @@ namespace YouTubeVideoPlayer.UI
                 _nowPlayingTimer.Stop();
             }
 
+            if (_nowPlayingCard.Showing == show)
+                return;
+
             _nowPlayingCard.Showing = show;
+            NowPlayingCardShowingChanged?.Invoke(this, show);
         }
+
+        /// <inheritdoc/>
+        public event EventHandler<bool>? NowPlayingCardShowingChanged;
 
         /// <summary>The playing video, its position and length; kept while the card slides out.</summary>
         private void UpdateNowPlayingContent()

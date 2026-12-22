@@ -22,7 +22,7 @@ namespace YouTubeVideoPlayer.Twitch
     /// </para>
     /// <para>Lives on the UI thread like the managers; the checks run on a <see cref="ContextTimer"/> of the injected clock.</para>
     /// </remarks>
-    public sealed class MainChannelWatcher : IDisposable
+    public sealed class MainChannelWatcher : ILiveAlerts, IDisposable
     {
         public static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(1);
 
@@ -68,6 +68,9 @@ namespace YouTubeVideoPlayer.Twitch
         }
 
         public string MainChannel { get; }
+
+        /// <inheritdoc/>
+        public event EventHandler? WentLive;
 
         /// <summary>What the bot posts in the VOD chat when the main channel goes live.</summary>
         public string Message => $"{AlertText} – twitch.tv/{MainChannel}";
@@ -137,6 +140,7 @@ namespace YouTubeVideoPlayer.Twitch
                     case State.Offline:
                         _log.Log($"#{MainChannel} went live.");
                         _alertPending = true;
+                        WentLive?.Invoke(this, EventArgs.Empty);
                         break;
                 }
 

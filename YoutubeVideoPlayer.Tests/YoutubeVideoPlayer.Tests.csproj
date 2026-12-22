@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\YoutubeVideoPlayer\YoutubeVideoPlayer.csproj" />
+    <ProjectReference Include="..\YoutubeVideoPlayer.AudioCueEditor\YoutubeVideoPlayer.AudioCueEditor.csproj" />
   </ItemGroup>
 
   <ItemGroup>

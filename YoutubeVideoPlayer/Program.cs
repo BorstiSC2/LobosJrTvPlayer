@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using LibVLCSharp.Shared;
+using YouTubeVideoPlayer.AudioCues;
 using YouTubeVideoPlayer.Infrastructure;
 using YouTubeVideoPlayer.Playback;
 using YouTubeVideoPlayer.Playlists;
@@ -107,6 +108,11 @@ namespace YouTubeVideoPlayer
                     youtubeBackends is { OffersSignIn: true, YtDlpRunner: { } signInYtDlp }
                         ? reason => new YouTubeSignInDialog(log, YouTubeSignInMode.TestLookup(log, signInYtDlp.ExecutablePath), reason: reason)
                         : null);
+
+                // Sound clips at moments of videos, votes and overlays, as audiocues.json says (the editor is its own exe).
+                // Disposed at the end of this block, before the player whose LibVLC instance the clips share.
+                using var audioCues = AudioCueFeatures.Create(
+                    log, new AudioCuePaths(), new VlcClipPlayer(log, player.LibVLC), playback, playback, playlists, twitch, form);
 
                 // YouTube asked yt-dlp for a sign-in (the bot check): the sign-in window opens by itself, once.
                 var ui = SynchronizationContext.Current!;

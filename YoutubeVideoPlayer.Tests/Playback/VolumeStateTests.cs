@@ -77,4 +77,27 @@ public class VolumeStateTests
         _player.Received(1).Mute = true;
         Assert.Equal(0, _changes);
     }
+
+    [Fact]
+    public void TheBackgroundFactor_LowersThePlayer_NotTheUsersChoice()
+    {
+        _volume.Volume = 80;
+        _changes = 0;
+
+        _volume.BackgroundFactor = 0.3;
+
+        _player.Received(1).Volume = 24;
+        Assert.Equal(80, _volume.Volume);
+        Assert.Equal(0, _changes);
+
+        // A new media and a change by the user keep it.
+        _player.ClearReceivedCalls();
+        _volume.Reapply();
+        _player.Received(1).Volume = 24;
+        _volume.Volume = 50;
+        _player.Received(1).Volume = 15;
+
+        _volume.BackgroundFactor = 1;
+        _player.Received(1).Volume = 50;
+    }
 }

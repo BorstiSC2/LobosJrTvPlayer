@@ -21,7 +21,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
     /// cancelled it) has no result and starts no cooldown.
     /// </para>
     /// </remarks>
-    public sealed class VoteSkipManager : ISkipVote, IDisposable
+    public sealed class VoteSkipManager : ISkipVote, IVoteLifecycle, IDisposable
     {
         private const string SendFailedLog = "Sending a vote-skip message to the chat failed.";
 
@@ -78,6 +78,15 @@ namespace YouTubeVideoPlayer.Twitch.Voting
         public bool IsRunning => _session != null;
 
         public event EventHandler? DisplayChanged;
+
+        /// <inheritdoc/>
+        public event EventHandler<VoteCountdownStarted>? CountdownStarted;
+
+        /// <inheritdoc/>
+        public event EventHandler<VoteEnded>? Ended;
+
+        /// <inheritdoc/>
+        public event EventHandler<VoteKind>? Cancelled;
 
         /// <summary>The running vote for the vote ticker; <c>null</c> without one.</summary>
         public VoteDisplay? Display
@@ -141,6 +150,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             session.Ballots.Cast(startedBy.Key, true); // the starter wants to skip
             _session = session;
             OnDisplayChanged();
+            CountdownStarted?.Invoke(this, new VoteCountdownStarted(VoteKind.Skip, Duration, session.EndsAt));
 
             _log.Log($"Vote-skip started by {startedBy.Login} for \"{current.Title}\": needs {session.Required} !skip votes (average {average:0.##} chatters).");
             VoteCountdown.GuardAsync(() => RunAsync(session, startedBy.DisplayName), () => EndSession(session))
@@ -214,6 +224,7 @@ namespace YouTubeVideoPlayer.Twitch.Voting
 
             session.Decided = true; // no more ballots
             var (skip, stay) = session.Count();
+            Ended?.Invoke(this, new VoteEnded(VoteKind.Skip, skip > stay && skip >= session.Required));
 
             if (skip > stay && skip >= session.Required)
             {
@@ -281,6 +292,10 @@ namespace YouTubeVideoPlayer.Twitch.Voting
             session.Cancellation.Cancel();
             if (wasRunning)
                 OnDisplayChanged();
+
+            // A vote without a result: cancelled, failed, the video changed, or the app closes.
+            if (wasRunning && !session.Decided)
+                Cancelled?.Invoke(this, VoteKind.Skip);
         }
 
         private static string Votes(int count) => VoteFormat.Count(count, "!skip vote");

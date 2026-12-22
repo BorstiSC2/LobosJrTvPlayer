@@ -139,6 +139,16 @@ namespace YouTubeVideoPlayer.Playback
         event EventHandler? VolumeChanged;
     }
 
+    /// <summary>Lowering the video's sound under an audio cue, without changing the user's volume.</summary>
+    public interface IBackgroundVolume
+    {
+        /// <summary>
+        /// How much of the user's volume the video gets, 0 to 1 (1 = all of it). The control bar keeps showing the user's
+        /// volume, and <see cref="IVolumeControl.VolumeChanged"/> is not raised.
+        /// </summary>
+        double BackgroundFactor { get; set; }
+    }
+
     /// <summary>Starting playback and following its course: what the start-up sequence (<see cref="AppCoordinator"/>) needs.</summary>
     public interface IPlaybackLifecycle : IPlaybackTransport
     {

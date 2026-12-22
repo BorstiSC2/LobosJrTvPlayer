@@ -148,6 +148,21 @@ public class MainChannelWatcherTests
     });
 
     [Fact]
+    public void GoingLive_IsAlsoReportedToTheApp_Once() => UiContext.Run(async () =>
+    {
+        using var setup = new Setup();
+        var live = 0;
+        ((ILiveAlerts)setup.Watcher).WentLive += (_, _) => live++;
+
+        await setup.CheckAsync(false);
+        Assert.Equal(0, live);
+        await setup.CheckAsync(true);
+        await setup.CheckAsync(true);
+
+        Assert.Equal(1, live);
+    });
+
+    [Fact]
     public void LiveAlreadyAtTheFirstCheck_GetsNoAlert() => UiContext.Run(async () =>
     {
         using var setup = new Setup();

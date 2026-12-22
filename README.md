@@ -24,6 +24,7 @@ A lightweight Windows Forms application for playing YouTube videos from your pla
 - "Now playing" card: a see-through pill with the video's title, position and a progress ring opens at the bottom left for 12 seconds when a video starts and every 10 minutes after that (and when someone types `!current` in chat); the rest of the time the picture stays clear. It shares its place with the status and vote ticker, one at a time: a vote that starts while the card is up appears once the card's time is over, and `!current` during a vote does not bring up the card
 - Twitch chat bot with `!current`, `!forceskip`, `!reload`, `!playlist`, `!skipplaylist`, `!playlistshufflestatus`, `!toggleplaylistshuffle` and chat votes for the next video (`!forcevoteskip`, or automatically with the **Autovote** checkbox, which `!autovotestatus` and `!toggleautovote` also report and switch); `!vodcommands` and `!modvodcommands` list what the bot can do
 - While a chat vote runs, a ticker at the bottom of the video scrolls the options with a live bar and count each, the leader highlighted, and shows "Vote" (or "Skip this video?"), the time left and what to type below them
+- Audio cues: your own sound clips at the start, the end or any point of videos, votes and overlays, with the video's sound lowered meanwhile; set up in a separate editor (see *Audio cues*)
 - Viewers can ask the chat to skip a video with `!voteskip` (`!skip` / `!stay`); it needs a configurable share of the recent chatters, and a vote to stay blocks it for 30 minutes
 
 ---
@@ -70,6 +71,7 @@ All files live next to the executable.
 |------|---------|
 | `playlists.json` | The playlists (title, link, order), the selected one and the automatic swap (on/off, interval, last change). Created from `playlists.default.json` on first start |
 | `PlaylistCache/<playlist id>.json` | The cached video IDs of one playlist |
+| `audiocues.json`, `AudioCues/` | The audio cues and their clips (see *Audio cues*) |
 | `appsettings.json` | Which backend looks videos up on YouTube (see *YouTube backend*). Created with the defaults on first start |
 
 Example `playlists.json`:
@@ -422,6 +424,80 @@ Sign in with the Google account yt-dlp should use – a spare one is best. When 
 
 ---
 
+## Audio cues
+
+Short sound clips (a jingle, a fanfare, "vote now!") can play at chosen moments: when a video starts, five minutes before it ends, at the halfway mark of a vote, when the "now playing" card opens, and so on. While a clip plays, the video's sound is lowered and faded back afterwards.
+
+The cues are in `audiocues.json` next to the app. Edit them with **`AudioCueEditor.exe`**, a second program in the same folder. The player does not have to be closed for it: it looks at the file every 2 seconds and uses the changes, without interrupting the video or a clip that is playing.
+
+### The editor
+
+- **Add...** opens the Windows file dialog; every file you choose becomes a cue. You can also drag files from Explorer onto the list, or onto the details on the right to replace the selected cue's file (**Choose file...** does the same).
+- Chosen files are **copied** into the `AudioCues` folder next to the app, so the original may be moved or deleted. A file that is already there is reused; another file with the same name gets a number (`horn (2).mp3`). Offered are mp3, wav, ogg, m4a, flac, aac and opus.
+- The check box in the list switches a cue on or off. **Up** / **Down** change the order. A cue with a problem is red, and the reason is shown below its details; such a cue has to be fixed or switched off before you can save.
+- **Settings for all cues** holds the switch for all cues and the sound settings that a cue uses while **Use default** is checked.
+- **Save** (Ctrl+S) writes the file. If it was changed by hand meanwhile, the editor reloads it, or asks if you have unsaved changes.
+
+Removing a cue does not delete its file from the `AudioCues` folder.
+
+### When a cue plays
+
+Each cue names an **event** and a moment in it: at the **start** or the **end**, moved by an **offset** (`0:30` later, `-5:00` earlier), or at a **percentage** of its length (50 = halfway).
+
+| Event | In the file | Start | End | Percent |
+|-------|-------------|-------|-----|---------|
+| Video | `video` | A video begins | It played to its end (a skipped video has no end) | Yes |
+| Vote for the next video (`!forcevoteskip`, the vote after a won `!voteskip`, a revote) | `nextVideoVote` | The countdown starts (the options are in the chat) | The result | Yes |
+| Autovote | `autoVote` | The countdown starts | The result | Yes |
+| Skip vote (`!voteskip`) | `skipVote` | The vote starts | The result; `outcome` limits it to `passed` or `failed` | Yes |
+| "Now playing" card | `nowPlayingCard` | The card appears | It goes away | – |
+| Waiting for a vote (black screen) | `waitingForVote` | The wait begins | The wait is over | – |
+| Connection lost / `!reload` | `connectionLost` | The label appears | The video plays on | – |
+| New playlist | `playlistChanged` | Its first video starts | – | – |
+| Main channel live | `mainChannelLive` | The VOD chat is told | – | – |
+
+- An offset at the **start** can only be later. At the **end** it can be earlier for events with a known length (those with a percentage), and later for all: such a clip plays into whatever follows.
+- Times in a **video** are measured in the video, so a pause holds them. Without a known length (live streams), and in a video shorter than the offset, "before the end" and percentages do not play.
+- A cue plays once per video, vote and so on, also after a reload or a broken connection. A cancelled vote has no end.
+- The vote events and *Main channel live* need the Twitch bot.
+- Cues that are due at the same moment play **one after the other**, by `order`. A clip that is due while another one plays waits for it, and is dropped after `maxQueueDelaySeconds`.
+
+### File format
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "defaults": {
+    "volume": 100, "followPlayerVolume": true, "fadeInMs": 300, "fadeOutMs": 500,
+    "backgroundVolumePercent": 60, "backgroundFadeOutMs": 400, "backgroundFadeInMs": 800,
+    "maxQueueDelaySeconds": 10
+  },
+  "cues": [
+    { "id": "five-minutes", "name": "Five minutes left", "event": "video", "anchor": "end", "offset": "-5:00",
+      "file": "AudioCues/five-minutes.mp3", "order": 0, "volume": 80 },
+    { "id": "halfway", "name": "Half of the vote is over", "event": "nextVideoVote", "anchor": "percent", "percent": 50,
+      "file": "AudioCues/tick.mp3", "order": 1 }
+  ]
+}
+```
+
+| Setting | Meaning |
+|---------|---------|
+| `enabled` | Whether any cue plays; each cue has its own `enabled` as well |
+| `volume` | Volume of the clip, 0 to 100 |
+| `followPlayerVolume` | The clips follow the player's volume and mute (only in `defaults`) |
+| `fadeInMs`, `fadeOutMs` | How long the clip is faded in at its start and out at its end |
+| `backgroundVolumePercent` | The video's volume while the clip plays, in percent of the player's volume; 100 = not lowered. The scale is the volume slider's: 60 is clearly quieter, 30 almost silent |
+| `backgroundFadeOutMs`, `backgroundFadeInMs` | How long the video's sound takes to go down and to come back |
+| `maxQueueDelaySeconds` | How long a clip may wait for others before it is dropped (only in `defaults`) |
+| `event`, `anchor`, `offset`, `percent`, `outcome` | When the cue plays (see above); `anchor` is `start`, `end` or `percent` |
+| `file` | The clip, relative to the app's folder; a full path works too |
+
+Every sound setting in `defaults` can be set for a single cue as well; left out or `null`, the default is used. `audiocues.example.json` shows every setting. A cue that cannot be played (a mistake in the file, a missing clip) is skipped and the reason is in `errorlog.txt`; if the whole file cannot be read, the cues stay as they were.
+
+---
+
 ## User Interface
 
 - **Video area** – double-click toggles fullscreen.
@@ -449,7 +525,7 @@ Leaving either mode restores the previous window state.
 
 ## Logging
 
-Errors and playback events (including the chosen streams of every video) are written to `errorlog.txt` next to the executable. The log is cleared on every start and stops growing at 5 MB.
+Errors and playback events (including the chosen streams of every video) are written to `errorlog.txt` next to the executable. The log is cleared on every start and stops growing at 5 MB. The audio cue editor writes its own `audiocueeditor-log.txt`.
 
 ---
 
@@ -462,9 +538,13 @@ YoutubeVideoPlayer/
 ├── Playback/               PlaybackManager (buffering timeout, fail-safe), NextVideoPrefetcher (no gap between videos), VlcMediaPlayer (LibVLC)
 ├── YouTube/                YoutubeExplodeService, YtDlp/ (yt-dlp.exe backend, update check), the fallback between them, stream selection
 ├── Playlists/              PlaylistManager, playlists.json store, per-playlist cache, PlaylistSwapScheduler (automatic swap)
+├── AudioCues/              Event sources, scheduler, clip queue and the watch on audiocues.json
 ├── Twitch/                 TwitchChatService, ChatCommandManager, Commands/, Voting/, Auth/ (sign-in)
 ├── UI/                     Main form (view only), window modes, dialogs
-└── Infrastructure/         Logger, JSON file helpers, appsettings.json, UI-thread timer
+└── Infrastructure/         appsettings.json, UI-thread timer
+
+YoutubeVideoPlayer.Common/          Shared by player and editor: logger, JSON file helpers, the audio cue model and its rules
+YoutubeVideoPlayer.AudioCueEditor/  AudioCueEditor.exe, built into the player's folder
 
 YoutubeVideoPlayer.Tests/   xUnit + NSubstitute tests
 ```
