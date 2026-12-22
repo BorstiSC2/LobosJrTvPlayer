@@ -224,4 +224,60 @@ public class CueSettingsTests
         Assert.Equal(
             AudioCueFile.ToJson(result.Settings).ToString(), JObject.Parse(File.ReadAllText(path)).ToString());
     }
+
+    [Theory]
+    [InlineData("99999999999")]
+    [InlineData("99999999999999999999999999")]
+    public void AHugeVersion_IsANewerFile_AndNoException(string version)
+    {
+        using var folder = new TempDirectory();
+        var path = folder.File("audiocues.json");
+        File.WriteAllText(path, $"{{ \"version\": {version}, \"cues\": [ {{ \"name\": \"a\" }} ] }}");
+
+        var result = new AudioCueFile(TestLog.Null, path).Load();
+
+        Assert.True(result.IsNewerVersion);
+        Assert.Equal("a", Assert.Single(result.Settings!.Cues).Name);
+    }
+
+    /// <summary>The validator, the clamping and the editor only know the settings in the table.</summary>
+    [Fact]
+    public void EveryOverrideOfACue_HasARowInTheTable_AndADefault()
+    {
+        var overrides = typeof(AudioCueEntry).GetProperties().Where(p => p.PropertyType == typeof(int?)).ToList();
+
+        Assert.Equal(overrides.Count, SoundSetting.All.Count);
+        foreach (var property in overrides)
+        {
+            var entry = new AudioCueEntry();
+            property.SetValue(entry, -1);
+            var setting = Assert.Single(SoundSetting.All, s => s.Get(entry) == -1);
+            Assert.Contains(AudioCueValidator.Validate(entry), p => p.StartsWith($"The {setting.Name} must be"));
+
+            var defaults = new AudioCueDefaults();
+            setting.SetDefault(defaults, 7);
+            Assert.Equal(7, typeof(AudioCueDefaults).GetProperty(property.Name)!.GetValue(defaults));
+            Assert.Equal(7, setting.GetDefault(defaults));
+        }
+    }
+
+    [Fact]
+    public void HugeNumbers_AreProblems_AndNoException()
+    {
+        using var folder = new TempDirectory();
+        var path = folder.File("audiocues.json");
+        File.WriteAllText(path, """
+            {
+              "version": 1,
+              "defaults": { "fadeInMs": 99999999999 },
+              "cues": [ { "name": "bad", "volume": 99999999999 }, { "name": "good" } ]
+            }
+            """);
+
+        var result = new AudioCueFile(TestLog.Null, path).Load();
+
+        Assert.Equal(2, result.Problems.Count);
+        Assert.Equal("good", Assert.Single(result.Settings!.Cues).Name);
+        Assert.Equal(new AudioCueDefaults().FadeInMs, result.Settings.Defaults.FadeInMs);
+    }
 }

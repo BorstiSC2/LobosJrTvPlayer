@@ -71,8 +71,14 @@ namespace YouTubeVideoPlayer.AudioCues
         /// <summary>The video's sound while a clip plays, in percent of the player's volume; 100 = not lowered.</summary>
         public int BackgroundVolumePercent { get; set; } = 60;
 
-        /// <summary>How long the video's sound takes to go down when a clip starts, in milliseconds.</summary>
+        /// <summary>How long the video's sound takes to go down before a clip starts, in milliseconds.</summary>
         public int BackgroundFadeOutMs { get; set; } = 400;
+
+        /// <summary>
+        /// The pause between the video's sound being down and the clip, in milliseconds. A clip for which the sound does not
+        /// have to go down (not lowered, or still down from the clip before) starts at once.
+        /// </summary>
+        public int ClipDelayMs { get; set; } = 200;
 
         /// <summary>How long the video's sound takes to come back after the last clip, in milliseconds.</summary>
         public int BackgroundFadeInMs { get; set; } = 800;
@@ -119,27 +125,16 @@ namespace YouTubeVideoPlayer.AudioCues
 
         public int? BackgroundFadeOutMs { get; set; }
 
+        public int? ClipDelayMs { get; set; }
+
         public int? BackgroundFadeInMs { get; set; }
 
         /// <summary>A copy (the editor's Duplicate); <paramref name="id"/> for the copy.</summary>
-        public AudioCueEntry Clone(string? id) => new()
+        public AudioCueEntry Clone(string? id)
         {
-            Id = id,
-            Name = Name,
-            Enabled = Enabled,
-            Event = Event,
-            Anchor = Anchor,
-            Offset = Offset,
-            Percent = Percent,
-            Outcome = Outcome,
-            File = File,
-            Order = Order,
-            Volume = Volume,
-            FadeInMs = FadeInMs,
-            FadeOutMs = FadeOutMs,
-            BackgroundVolumePercent = BackgroundVolumePercent,
-            BackgroundFadeOutMs = BackgroundFadeOutMs,
-            BackgroundFadeInMs = BackgroundFadeInMs
-        };
+            var copy = (AudioCueEntry)MemberwiseClone(); // only values and strings, so nothing is shared
+            copy.Id = id;
+            return copy;
+        }
     }
 }

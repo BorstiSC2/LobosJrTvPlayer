@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using YouTubeVideoPlayer.AudioCues;
+using YouTubeVideoPlayer.Infrastructure;
 
 namespace YouTubeVideoPlayer.CueEditor
 {
@@ -15,7 +16,7 @@ namespace YouTubeVideoPlayer.CueEditor
         private readonly IAudioCueStore _store;
         private readonly AudioCuePaths _paths;
         private AudioCueSettings _settings = new();
-        private (bool Exists, DateTime Written, long Length) _seen;
+        private FileStamp _seen;
 
         public CueEditorModel(IAudioCueStore store, AudioCuePaths paths)
         {
@@ -244,17 +245,7 @@ namespace YouTubeVideoPlayer.CueEditor
 
         private static string NewId() => Guid.NewGuid().ToString();
 
-        private (bool, DateTime, long) Stamp()
-        {
-            try
-            {
-                var file = new FileInfo(_store.Path);
-                return file.Exists ? (true, file.LastWriteTimeUtc, file.Length) : (false, default, 0);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return _seen;
-            }
-        }
+        /// <summary>The file's stamp; the last known one if it cannot be told at the moment (no change then).</summary>
+        private FileStamp Stamp() => _store.GetStamp() ?? _seen;
     }
 }

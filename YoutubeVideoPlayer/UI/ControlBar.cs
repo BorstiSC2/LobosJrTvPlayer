@@ -93,7 +93,6 @@ namespace YouTubeVideoPlayer.UI
             if (offersYouTubeSignIn)
             {
                 var signIn = AddButton("YouTube sign-in", (_, __) => YouTubeSignInRequested?.Invoke(this, EventArgs.Empty));
-                signIn.Width = 120;
                 _toolTip.SetToolTip(signIn, "Signs yt-dlp in to YouTube with a Google account (a spare one is best),\n" +
                                             "for when YouTube asks this connection to confirm it is not a bot.");
             }
@@ -179,9 +178,18 @@ namespace YouTubeVideoPlayer.UI
             base.Dispose(disposing);
         }
 
+        /// <summary>A button at least 100 px wide that grows with its text: a fixed width wrapped and cut off long texts on scaled displays.</summary>
         private Button AddButton(string text, EventHandler onClick)
         {
-            var button = new Button { Text = text, Dock = DockStyle.Right, Width = 100, Height = 40 };
+            var button = new Button
+            {
+                Text = text,
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowOnly,
+                Size = new Size(100, 40),
+                MinimumSize = new Size(100, 40)
+            };
             button.Click += onClick;
             Controls.Add(button);
             return button;

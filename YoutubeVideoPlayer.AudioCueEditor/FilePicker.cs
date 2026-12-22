@@ -17,7 +17,7 @@ namespace YouTubeVideoPlayer.CueEditor
     {
         public IReadOnlyList<string> PickAudioFiles(IWin32Window owner, bool multiple)
         {
-            var patterns = string.Join(";", AudioFileImporter.Extensions.Select(e => "*" + e));
+            var patterns = string.Join(";", AudioFileTypes.Extensions.Select(e => "*" + e));
             using var dialog = new OpenFileDialog
             {
                 Title = multiple ? "Choose audio files" : "Choose an audio file",

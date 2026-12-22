@@ -26,6 +26,13 @@ namespace YouTubeVideoPlayer.AudioCues
         /// <summary>VLC's DirectSound output, which has a volume per player.</summary>
         internal const string SeparateVolumeOutput = "directsound";
 
+        /// <summary>
+        /// How far VLC reads a clip ahead, in milliseconds. With its default for files (1 s) a clip shorter than that was
+        /// cut off after about 0.1 s: all of it was read before it began, so VLC took it for finished at once, and closing
+        /// the DirectSound output drops what it has not played yet (measured on the sound that comes out).
+        /// </summary>
+        internal const int ReadAheadMs = 50;
+
         private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(2);
 
         private readonly ILog _log;
@@ -116,6 +123,7 @@ namespace YouTubeVideoPlayer.AudioCues
                     {
                         _media = new Media(libVLC, path, FromType.FromPath);
                         _media.AddOption(":no-video");
+                        _media.AddOption($":file-caching={ReadAheadMs}");
                         if (!_player.Play(_media))
                             throw new InvalidOperationException("LibVLC could not start the clip.");
                     }

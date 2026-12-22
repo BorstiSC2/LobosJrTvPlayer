@@ -42,7 +42,7 @@ namespace YouTubeVideoPlayer.CueEditor
                 _sounds.Add((setting, box));
             }
 
-            _maxDelay = new NumericUpDown { Name = "maxQueueDelay", Maximum = 3600, Width = 90 };
+            _maxDelay = new NumericUpDown { Name = "maxQueueDelay", Maximum = AudioCueValidator.MaxQueueDelaySeconds, Width = 90 };
             _maxDelay.ValueChanged += (_, _) => Apply(() => _model.EditDefaults(d => d.MaxQueueDelaySeconds = (int)_maxDelay.Value));
             table.Controls.Add(EditorStyle.CreateLabel("Drop a clip that waited longer than (s)"));
             table.Controls.Add(_maxDelay);

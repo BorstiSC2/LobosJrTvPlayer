@@ -8,7 +8,7 @@ public class VlcClipPlayerTests
 {
     static VlcClipPlayerTests() => Core.Initialize();
 
-    private static string WriteWav(TempDirectory folder, TimeSpan length)
+    private static string WriteWav(TempDirectory folder, TimeSpan length, int loudness = 1000)
     {
         const int rate = 8000;
         var samples = (int)(length.TotalSeconds * rate);
@@ -27,7 +27,7 @@ public class VlcClipPlayerTests
         writer.Write("data"u8);
         writer.Write(samples * 2);
         for (var i = 0; i < samples; i++)
-            writer.Write((short)(1000 * Math.Sin(i * 0.3)));
+            writer.Write((short)(loudness * Math.Sin(i * 0.3)));
         return path;
     }
 
@@ -47,6 +47,26 @@ public class VlcClipPlayerTests
         clip.Stop();
         clip.Stop();
         Assert.Null(clip.Length); // a stopped clip is not asked any more
+    }
+
+    /// <summary>
+    /// The real output of the clips, with a silent file: a clip shorter than VLC's usual read-ahead for files (1 s) was
+    /// "over" after 0.1 s, and its sound cut off.
+    /// </summary>
+    [SoundDeviceTheory]
+    [InlineData(0.3)]
+    [InlineData(0.8)]
+    public async Task AShortClip_PlaysToItsEnd_OnTheOutputOfTheClips(double seconds)
+    {
+        using var folder = new TempDirectory();
+        using var vlc = new LibVLC();
+        using var player = new VlcClipPlayer(TestLog.Null, vlc);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var clip = player.Play(WriteWav(folder, TimeSpan.FromSeconds(seconds), loudness: 0), 1);
+
+        await Async.WaitUntilAsync(() => clip.IsFinished, because: "the end");
+        Assert.InRange(watch.Elapsed.TotalSeconds, seconds * 0.9, seconds + 5);
     }
 
     [Fact]

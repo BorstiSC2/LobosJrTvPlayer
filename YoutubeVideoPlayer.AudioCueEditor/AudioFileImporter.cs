@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using YouTubeVideoPlayer.AudioCues;
 
 namespace YouTubeVideoPlayer.CueEditor
@@ -23,18 +21,12 @@ namespace YouTubeVideoPlayer.CueEditor
     /// </summary>
     public sealed class AudioFileImporter : IAudioFileImporter
     {
-        /// <summary>The audio files offered in the file dialog and accepted when dropped.</summary>
-        public static readonly IReadOnlyList<string> Extensions = new[] { ".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".opus" };
-
         private readonly AudioCuePaths _paths;
 
         public AudioFileImporter(AudioCuePaths paths)
         {
             _paths = paths;
         }
-
-        public static bool IsAudioFile(string path) =>
-            Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
         public string Import(string sourcePath)
         {

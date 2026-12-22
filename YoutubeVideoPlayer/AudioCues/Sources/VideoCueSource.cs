@@ -5,16 +5,16 @@ namespace YouTubeVideoPlayer.AudioCues.Sources
 {
     /// <summary>
     /// <see cref="CueEvent.Video"/>: a video starts (<see cref="INowPlayingInfo.NowPlayingChanged"/>; a resume or reload keeps
-    /// the same video and is not a start) and ends by itself (<see cref="IPlaybackLifecycle.VideoFinished"/>; a skip is not
+    /// the same video and is not a start) and ends by itself (<see cref="IVideoCourse.VideoFinished"/>; a skip is not
     /// an end). Times are measured in the video's position. The length is YouTube's: at this moment the player may still
     /// report the length of the video before.
     /// </summary>
     public sealed class VideoCueSource : ICueEventSource
     {
-        private readonly IPlaybackLifecycle _playback;
+        private readonly IVideoCourse _playback;
         private readonly TimeProvider _time;
 
-        public VideoCueSource(IPlaybackLifecycle playback, TimeProvider time)
+        public VideoCueSource(IVideoCourse playback, TimeProvider time)
         {
             _playback = playback;
             _time = time;

@@ -426,7 +426,7 @@ Sign in with the Google account yt-dlp should use – a spare one is best. When 
 
 ## Audio cues
 
-Short sound clips (a jingle, a fanfare, "vote now!") can play at chosen moments: when a video starts, five minutes before it ends, at the halfway mark of a vote, when the "now playing" card opens, and so on. While a clip plays, the video's sound is lowered and faded back afterwards.
+Short sound clips (a jingle, a fanfare, "vote now!") can play at chosen moments: when a video starts, five minutes before it ends, at the halfway mark of a vote, when the "now playing" card opens, and so on. For a clip, the video's sound first fades down, after a short pause the clip plays, and then the video's sound fades back in.
 
 The cues are in `audiocues.json` next to the app. Edit them with **`AudioCueEditor.exe`**, a second program in the same folder. The player does not have to be closed for it: it looks at the file every 2 seconds and uses the changes, without interrupting the video or a clip that is playing.
 
@@ -470,7 +470,7 @@ Each cue names an **event** and a moment in it: at the **start** or the **end**,
   "enabled": true,
   "defaults": {
     "volume": 100, "followPlayerVolume": true, "fadeInMs": 300, "fadeOutMs": 500,
-    "backgroundVolumePercent": 60, "backgroundFadeOutMs": 400, "backgroundFadeInMs": 800,
+    "backgroundVolumePercent": 60, "backgroundFadeOutMs": 400, "clipDelayMs": 200, "backgroundFadeInMs": 800,
     "maxQueueDelaySeconds": 10
   },
   "cues": [
@@ -487,9 +487,10 @@ Each cue names an **event** and a moment in it: at the **start** or the **end**,
 | `enabled` | Whether any cue plays; each cue has its own `enabled` as well |
 | `volume` | Volume of the clip, 0 to 100 |
 | `followPlayerVolume` | The clips follow the player's volume and mute (only in `defaults`) |
-| `fadeInMs`, `fadeOutMs` | How long the clip is faded in at its start and out at its end |
+| `fadeInMs`, `fadeOutMs` | How long the clip is faded in at its start and out at its end. For short effects (a horn, a bell) set `fadeInMs` to 0, or their beginning is hardly heard |
 | `backgroundVolumePercent` | The video's volume while the clip plays, in percent of the player's volume; 100 = not lowered. The scale is the volume slider's: 60 is clearly quieter, 30 almost silent |
-| `backgroundFadeOutMs`, `backgroundFadeInMs` | How long the video's sound takes to go down and to come back |
+| `backgroundFadeOutMs`, `backgroundFadeInMs` | How long the video's sound takes to go down before the clip and to come back after it |
+| `clipDelayMs` | The pause between the video's sound being down and the clip. A clip starts at once if the video's sound does not have to go down: `backgroundVolumePercent` is 100, or it is still down from the clip before |
 | `maxQueueDelaySeconds` | How long a clip may wait for others before it is dropped (only in `defaults`) |
 | `event`, `anchor`, `offset`, `percent`, `outcome` | When the cue plays (see above); `anchor` is `start`, `end` or `percent` |
 | `file` | The clip, relative to the app's folder; a full path works too |

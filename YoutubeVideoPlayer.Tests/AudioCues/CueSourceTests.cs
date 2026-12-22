@@ -29,7 +29,7 @@ public class CueSourceTests
     [Fact]
     public void AVideo_StartsAndEnds_WithYouTubesLength()
     {
-        var playback = Substitute.For<IPlaybackLifecycle>();
+        var playback = Substitute.For<IVideoCourse>();
         using var source = new VideoCueSource(playback, _time);
         var occurred = Record(source);
         var video = new NowPlaying("id", "Title", TimeSpan.FromMinutes(3));

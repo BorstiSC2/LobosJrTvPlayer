@@ -23,6 +23,9 @@ namespace YouTubeVideoPlayer.AudioCues
             Tick(now);
         }
 
+        /// <summary>Whether the video's sound is louder now than <paramref name="factor"/>, so it would have to go down to it.</summary>
+        public bool IsAbove(double factor) => _target.BackgroundFactor > factor + 0.001;
+
         /// <summary>Whether the current fade is over.</summary>
         public bool IsSettled(DateTimeOffset now) => _ramp.IsDone(now);
 

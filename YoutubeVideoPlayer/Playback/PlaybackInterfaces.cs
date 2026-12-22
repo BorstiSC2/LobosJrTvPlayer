@@ -149,17 +149,21 @@ namespace YouTubeVideoPlayer.Playback
         double BackgroundFactor { get; set; }
     }
 
+    /// <summary>The course of the videos, read-only: when one starts and when it has played to its end (the audio cues).</summary>
+    public interface IVideoCourse : INowPlayingInfo
+    {
+        /// <summary>The current video played to its end (not a skip, an error or the watchdog).</summary>
+        event EventHandler<NowPlaying>? VideoFinished;
+    }
+
     /// <summary>Starting playback and following its course: what the start-up sequence (<see cref="AppCoordinator"/>) needs.</summary>
-    public interface IPlaybackLifecycle : IPlaybackTransport
+    public interface IPlaybackLifecycle : IPlaybackTransport, IVideoCourse
     {
         /// <summary>Prepares the first video without playing it; Play (<see cref="IPlaybackTransport.PlayNextAsync"/>) starts it.</summary>
         void EnterStandby();
 
         /// <summary>Forgets a queued video, e.g. because the pool it came from was switched.</summary>
         void ClearQueuedVideo();
-
-        /// <summary>The current video played to its end (not a skip, an error or the watchdog).</summary>
-        event EventHandler<NowPlaying>? VideoFinished;
 
         /// <summary>The video source returned no video, so playback stopped.</summary>
         event EventHandler? NoVideosAvailable;

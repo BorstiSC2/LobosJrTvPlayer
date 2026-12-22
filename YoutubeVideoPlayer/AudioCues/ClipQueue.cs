@@ -14,8 +14,8 @@ namespace YouTubeVideoPlayer.AudioCues
     }
 
     /// <summary>
-    /// Plays the due cues one after another: one clip at a time (<see cref="ClipSession"/>), the video's sound lowered while
-    /// they play and brought back after the last one (<see cref="BackgroundDucker"/>). A cue that waited longer than
+    /// Plays the due cues one after another: the video's sound goes down (<see cref="BackgroundDucker"/>), after a short pause
+    /// the clip plays (<see cref="ClipSession"/>, one at a time), and after the last one the sound comes back. A cue that waited longer than
     /// <see cref="AudioCueDefaults.MaxQueueDelaySeconds"/> for the others is dropped.
     /// </summary>
     /// <remarks>Lives on the UI thread; a <see cref="ContextTimer"/> on the injected clock moves the fades on while anything plays.</remarks>
@@ -32,8 +32,10 @@ namespace YouTubeVideoPlayer.AudioCues
         private readonly BackgroundDucker _ducker;
         private readonly ContextTimer _timer;
         private readonly Queue<(ActiveCue Cue, DateTimeOffset Due)> _pending = new();
+        private Upcoming? _upcoming;
         private ClipSession? _current;
         private TimeSpan _restoreFade;
+        private bool _starting;
         private bool _disposed;
 
         public ClipQueue(
@@ -67,8 +69,8 @@ namespace YouTubeVideoPlayer.AudioCues
             foreach (var cue in cues)
                 _pending.Enqueue((cue, now));
 
-            if (_current == null)
-                StartNext(now);
+            if (_current == null && _upcoming == null && !_starting)
+                PrepareNext(now);
 
             if (!_timer.IsRunning)
                 _timer.Start();
@@ -76,21 +78,32 @@ namespace YouTubeVideoPlayer.AudioCues
 
         private void OnTick()
         {
+            if (_starting)
+                return;
+
             var now = _time.GetUtcNow();
             if (_current != null && _current.Tick(now))
             {
                 _current = null;
-                StartNext(now);
-                if (_current == null)
-                    _ducker.FadeTo(1, _restoreFade, now);
+                PrepareNext(now);
+            }
+            else if (_upcoming is { } upcoming && now >= upcoming.StartAt)
+            {
+                _upcoming = null;
+                if (!TryStart(upcoming, now))
+                    PrepareNext(now);
             }
 
             _ducker.Tick(now);
-            if (_current == null && _pending.Count == 0 && _ducker.IsSettled(now))
+            if (_current == null && _upcoming == null && _pending.Count == 0 && _ducker.IsSettled(now))
                 _timer.Stop();
         }
 
-        private void StartNext(DateTimeOffset now)
+        /// <summary>
+        /// Lowers the video's sound for the next waiting cue; its clip starts once the sound is down and the pause is over, or
+        /// at once if there is nothing to lower. With no cue left the sound comes back.
+        /// </summary>
+        private void PrepareNext(DateTimeOffset now)
         {
             while (_pending.Count > 0)
             {
@@ -103,22 +116,56 @@ namespace YouTubeVideoPlayer.AudioCues
                 }
 
                 var effective = EffectiveCue.Resolve(cue.Entry, _config.Defaults);
-                IClip clip;
-                try
+                var wait = _ducker.IsAbove(effective.BackgroundFactor)
+                    ? effective.BackgroundFadeOut + effective.ClipDelay
+                    : TimeSpan.Zero;
+                _ducker.FadeTo(effective.BackgroundFactor, effective.BackgroundFadeOut, now);
+                _restoreFade = effective.BackgroundFadeIn;
+
+                var upcoming = new Upcoming(cue, effective, now + wait);
+                if (wait > TimeSpan.Zero)
                 {
-                    clip = _player.Play(cue.FullPath, ClipSession.InitialVolume(effective, PlayerLevel()));
+                    _upcoming = upcoming;
+                    return;
                 }
-                catch (Exception ex)
+
+                if (TryStart(upcoming, now))
+                    return;
+            }
+
+            _ducker.FadeTo(1, _restoreFade, now);
+        }
+
+        /// <remarks>
+        /// Creating the first clip sets up Windows audio, which handles waiting window messages meanwhile: a tick or
+        /// <see cref="Enqueue"/> can run in the middle of it. <see cref="_starting"/> keeps them from taking the queue for
+        /// idle (the timer stopped, so the first clip stayed silent and the video quiet).
+        /// </remarks>
+        private bool TryStart(Upcoming upcoming, DateTimeOffset now)
+        {
+            var (cue, effective, _) = upcoming;
+            _starting = true;
+            try
+            {
+                var clip = _player.Play(cue.FullPath, ClipSession.InitialVolume(effective, PlayerLevel()));
+                if (_disposed)
                 {
-                    _log.Log($"Audio cue \"{cue.Name}\" could not be played.", ex);
-                    continue;
+                    clip.Stop();
+                    return true;
                 }
 
                 _log.Log($"Audio cue \"{cue.Name}\" plays ({cue.Entry.Event}, {CueTimingText.Describe(cue.Entry)}).");
-                _ducker.FadeTo(effective.BackgroundFactor, effective.BackgroundFadeOut, now);
-                _restoreFade = effective.BackgroundFadeIn;
                 _current = new ClipSession(cue, effective, clip, PlayerLevel, now);
-                return;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _log.Log($"Audio cue \"{cue.Name}\" could not be played.", ex);
+                return false;
+            }
+            finally
+            {
+                _starting = false;
             }
         }
 
@@ -133,9 +180,13 @@ namespace YouTubeVideoPlayer.AudioCues
             _disposed = true;
             _timer.Dispose();
             _pending.Clear();
+            _upcoming = null;
             _current?.Stop();
             _current = null;
             _ducker.Reset(_time.GetUtcNow());
         }
+
+        /// <summary>The cue whose clip starts at <see cref="StartAt"/>, while the video's sound goes down for it.</summary>
+        private sealed record Upcoming(ActiveCue Cue, EffectiveCue Effective, DateTimeOffset StartAt);
     }
 }

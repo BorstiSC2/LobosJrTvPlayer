@@ -10,8 +10,8 @@ using YouTubeVideoPlayer.Infrastructure;
 namespace YouTubeVideoPlayer.CueEditor
 {
     /// <summary>
-    /// The editor's window: the list of cues with the selected one's details, and a tab with the settings for all cues. Only
-    /// a view of the <see cref="CueEditorModel"/>. Audio files are chosen in the file dialog or dropped from Explorer, and
+    /// The editor's window: the list of cues (<see cref="CueListView"/>) with the selected one's details, and a tab with the
+    /// settings for all cues. Only a view of the <see cref="CueEditorModel"/>. Audio files are chosen in the file dialog or dropped from Explorer, and
     /// copied into the app's folder by the <see cref="IAudioFileImporter"/>.
     /// </summary>
     public sealed class CueEditorForm : Form
@@ -23,7 +23,7 @@ namespace YouTubeVideoPlayer.CueEditor
         private readonly IAudioFileImporter _importer;
         private readonly IFilePicker _picker;
 
-        private readonly ListView _list;
+        private readonly CueListView _list;
         private readonly CueDetailsPanel _details;
         private readonly DefaultsPanel _defaults;
         private readonly Button _duplicate;
@@ -32,7 +32,6 @@ namespace YouTubeVideoPlayer.CueEditor
         private readonly Button _down;
         private readonly Button _save;
         private readonly Label _status;
-        private bool _refreshing;
         private bool _asking;
 
         public CueEditorForm(ILog log, CueEditorModel model, IAudioFileImporter importer, IFilePicker picker)
@@ -51,29 +50,7 @@ namespace YouTubeVideoPlayer.CueEditor
             ClientSize = new Size(1260, 720);
             MinimumSize = new Size(860, 480);
 
-            _list = new ListView
-            {
-                Name = "cues",
-                Dock = DockStyle.Fill,
-                View = View.Details,
-                CheckBoxes = true,
-                FullRowSelect = true,
-                MultiSelect = false,
-                HideSelection = false,
-                AllowDrop = true,
-                ShowItemToolTips = true,
-                BackColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                SmallImageList = new ImageList { ImageSize = new Size(1, 30) }
-            };
-            _list.Columns.Add("Name", 160);
-            _list.Columns.Add("Event", 175);
-            _list.Columns.Add("When", 175);
-            _list.Columns.Add("Order", 50);
-            _list.Columns.Add("Audio file", 130);
-            EditorStyle.UseExplorerTheme(_list);
-            _list.SelectedIndexChanged += OnListSelectionChanged;
-            _list.ItemChecked += OnItemChecked;
+            _list = new CueListView(model) { Dock = DockStyle.Fill };
 
             _duplicate = EditorStyle.CreateButton("duplicate", "Duplicate", (_, _) => _model.Duplicate());
             _remove = EditorStyle.CreateButton("remove", "Remove", (_, _) => _model.Remove());
@@ -152,10 +129,7 @@ namespace YouTubeVideoPlayer.CueEditor
         protected override void Dispose(bool disposing)
         {
             if (disposing)
-            {
                 _model.Changed -= OnModelChanged;
-                _list.SmallImageList?.Dispose();
-            }
 
             base.Dispose(disposing);
         }
@@ -279,33 +253,11 @@ namespace YouTubeVideoPlayer.CueEditor
                 TrySave();
         }
 
-        private void OnListSelectionChanged(object? sender, EventArgs e)
-        {
-            // Going from one row to another passes through "nothing selected"; the selection stays until the next row.
-            if (!_refreshing && _list.SelectedIndices.Count > 0)
-                _model.Select(_list.SelectedIndices[0]);
-        }
-
-        private void OnItemChecked(object? sender, ItemCheckedEventArgs e)
-        {
-            // The list also reports the rows it inserts (first unchecked, then checked), so only a state that is still
-            // different after the event is the user's.
-            if (_refreshing || !IsHandleCreated)
-                return;
-
-            var item = e.Item;
-            BeginInvoke(() =>
-            {
-                if (!IsDisposed && item.ListView != null && item.Index < _model.Cues.Count)
-                    _model.SetCueEnabled(item.Index, item.Checked);
-            });
-        }
-
         private void OnModelChanged(object? sender, EventArgs e) => ShowModel();
 
         private void ShowModel()
         {
-            ShowList();
+            _list.ShowModel();
             _details.ShowModel();
             _defaults.ShowModel();
 
@@ -320,55 +272,6 @@ namespace YouTubeVideoPlayer.CueEditor
                 : "Saved. A running player uses the changes within a few seconds.";
         }
 
-        private void ShowList()
-        {
-            _refreshing = true;
-            _list.BeginUpdate();
-            try
-            {
-                while (_list.Items.Count > _model.Cues.Count)
-                    _list.Items.RemoveAt(_list.Items.Count - 1);
-
-                for (var i = 0; i < _model.Cues.Count; i++)
-                {
-                    var cue = _model.Cues[i];
-                    var problems = _model.Problems(i);
-                    if (i == _list.Items.Count)
-                        _list.Items.Add(new ListViewItem(new string[_list.Columns.Count]));
-
-                    var item = _list.Items[i];
-                    var cells = new[]
-                    {
-                        problems.Count > 0 ? "\u26A0 " + cue.Name : cue.Name,
-                        CueEventCatalog.Get(cue.Event).DisplayName,
-                        CueTimingText.Describe(cue),
-                        (i + 1).ToString(),
-                        Path.GetFileName(cue.File)
-                    };
-                    for (var column = 0; column < cells.Length; column++)
-                    {
-                        if (item.SubItems[column].Text != cells[column])
-                            item.SubItems[column].Text = cells[column];
-                    }
-
-                    item.ToolTipText = string.Join("\n", problems);
-                    item.ForeColor = problems.Count > 0 ? Color.Firebrick : cue.Enabled ? SystemColors.WindowText : SystemColors.GrayText;
-                    if (item.Checked != cue.Enabled)
-                        item.Checked = cue.Enabled;
-                    if (item.Selected != (i == _model.SelectedIndex))
-                        item.Selected = i == _model.SelectedIndex;
-                }
-
-                if (_model.SelectedIndex >= 0)
-                    _list.EnsureVisible(_model.SelectedIndex);
-            }
-            finally
-            {
-                _list.EndUpdate();
-                _refreshing = false;
-            }
-        }
-
         private void ShowMessage(string text, MessageBoxIcon icon) =>
             MessageBox.Show(this, text, Caption, MessageBoxButtons.OK, icon);
 
@@ -377,7 +280,7 @@ namespace YouTubeVideoPlayer.CueEditor
 
         private static IReadOnlyList<string> DroppedFiles(IDataObject? data) =>
             data?.GetData(DataFormats.FileDrop) is string[] files
-                ? files.Where(AudioFileImporter.IsAudioFile).ToList()
+                ? files.Where(AudioFileTypes.IsAudioFile).ToList()
                 : Array.Empty<string>();
 
         private static FlowLayoutPanel CreateButtonRow(params Control[] controls)

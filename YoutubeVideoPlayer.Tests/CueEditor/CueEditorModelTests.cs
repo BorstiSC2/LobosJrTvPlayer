@@ -199,5 +199,5 @@ public sealed class AudioFileImporterTests : IDisposable
     [InlineData("a.wav", true)]
     [InlineData("a.txt", false)]
     [InlineData("a", false)]
-    public void OnlyAudioFiles_AreAccepted(string name, bool audio) => Assert.Equal(audio, AudioFileImporter.IsAudioFile(name));
+    public void OnlyAudioFiles_AreAccepted(string name, bool audio) => Assert.Equal(audio, AudioFileTypes.IsAudioFile(name));
 }

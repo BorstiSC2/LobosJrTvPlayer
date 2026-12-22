@@ -10,8 +10,8 @@ namespace YouTubeVideoPlayer.AudioCues
     /// </summary>
     public static class AudioCueValidator
     {
-        /// <summary>The longest fade, in milliseconds.</summary>
-        public const int MaxFadeMs = 60_000;
+        /// <summary>The longest a clip may be told to wait for others, in seconds.</summary>
+        public const int MaxQueueDelaySeconds = 3600;
 
         /// <param name="paths">To check that the file exists; <c>null</c> leaves that out.</param>
         public static IReadOnlyList<string> Validate(AudioCueEntry entry, AudioCuePaths? paths = null)
@@ -58,25 +58,21 @@ namespace YouTubeVideoPlayer.AudioCues
             else if (paths != null && !FileExists(paths, entry.File))
                 problems.Add($"The audio file '{entry.File}' does not exist.");
 
-            CheckRange(problems, "volume", entry.Volume, 0, 100);
-            CheckRange(problems, "fade-in", entry.FadeInMs, 0, MaxFadeMs);
-            CheckRange(problems, "fade-out", entry.FadeOutMs, 0, MaxFadeMs);
-            CheckRange(problems, "background volume", entry.BackgroundVolumePercent, 0, 100);
-            CheckRange(problems, "background fade-out", entry.BackgroundFadeOutMs, 0, MaxFadeMs);
-            CheckRange(problems, "background fade-in", entry.BackgroundFadeInMs, 0, MaxFadeMs);
+            foreach (var setting in SoundSetting.All)
+            {
+                if (setting.Get(entry) is { } value && (value < 0 || value > setting.Max))
+                    problems.Add($"The {setting.Name} must be between 0 and {setting.Max}.");
+            }
+
             return problems;
         }
 
         /// <summary>Clamps the defaults to their ranges (they have no "problems": a wrong value just becomes the nearest right one).</summary>
         public static void Normalize(AudioCueDefaults defaults)
         {
-            defaults.Volume = Math.Clamp(defaults.Volume, 0, 100);
-            defaults.FadeInMs = Math.Clamp(defaults.FadeInMs, 0, MaxFadeMs);
-            defaults.FadeOutMs = Math.Clamp(defaults.FadeOutMs, 0, MaxFadeMs);
-            defaults.BackgroundVolumePercent = Math.Clamp(defaults.BackgroundVolumePercent, 0, 100);
-            defaults.BackgroundFadeOutMs = Math.Clamp(defaults.BackgroundFadeOutMs, 0, MaxFadeMs);
-            defaults.BackgroundFadeInMs = Math.Clamp(defaults.BackgroundFadeInMs, 0, MaxFadeMs);
-            defaults.MaxQueueDelaySeconds = Math.Clamp(defaults.MaxQueueDelaySeconds, 0, 3600);
+            foreach (var setting in SoundSetting.All)
+                setting.SetDefault(defaults, Math.Clamp(setting.GetDefault(defaults), 0, setting.Max));
+            defaults.MaxQueueDelaySeconds = Math.Clamp(defaults.MaxQueueDelaySeconds, 0, MaxQueueDelaySeconds);
         }
 
         private static string AnchorName(CueAnchor anchor) => anchor switch
@@ -86,12 +82,6 @@ namespace YouTubeVideoPlayer.AudioCues
             CueAnchor.Percent => "length to take a percentage of",
             _ => anchor.ToString()
         };
-
-        private static void CheckRange(List<string> problems, string name, int? value, int min, int max)
-        {
-            if (value is { } v && (v < min || v > max))
-                problems.Add($"The {name} must be between {min} and {max}.");
-        }
 
         private static bool FileExists(AudioCuePaths paths, string file)
         {

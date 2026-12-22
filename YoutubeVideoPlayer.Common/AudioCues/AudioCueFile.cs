@@ -16,8 +16,8 @@ namespace YouTubeVideoPlayer.AudioCues
     public sealed record AudioCueLoadResult(
         AudioCueSettings? Settings, IReadOnlyList<string> Problems, string? Error = null, bool IsNewerVersion = false);
 
-    /// <summary>Reads and writes the audio cue settings (the player reads, the editor reads and writes).</summary>
-    public interface IAudioCueStore
+    /// <summary>Reads the audio cue settings and tells when they were changed: all the player needs (it never writes them).</summary>
+    public interface IAudioCueReader
     {
         /// <summary>The file.</summary>
         string Path { get; }
@@ -25,6 +25,13 @@ namespace YouTubeVideoPlayer.AudioCues
         /// <summary>Reads the file; a missing file is created with the defaults and no cues. Never throws.</summary>
         AudioCueLoadResult Load();
 
+        /// <summary>The file's stamp, to notice a change; <c>null</c> if it cannot be told at the moment.</summary>
+        FileStamp? GetStamp();
+    }
+
+    /// <summary>Reads and writes the audio cue settings (the editor).</summary>
+    public interface IAudioCueStore : IAudioCueReader
+    {
         /// <summary>Writes the settings atomically (a reader never sees half a file). Throws if that fails.</summary>
         void Save(AudioCueSettings settings);
     }
@@ -80,6 +87,8 @@ namespace YouTubeVideoPlayer.AudioCues
             }
         }
 
+        public FileStamp? GetStamp() => FileStamp.Of(Path);
+
         public void Save(AudioCueSettings settings)
         {
             settings.Version = AudioCueSettings.CurrentVersion;
@@ -101,6 +110,7 @@ namespace YouTubeVideoPlayer.AudioCues
 
             var completed = JsonSettings.AddMissing(withoutCues, defaults);
             completed["cues"] = new JArray();
+            completed["version"] = AudioCueSettings.CurrentVersion; // see IsNewer: a number of any size
 
             AudioCueSettings settings;
             try
@@ -138,11 +148,13 @@ namespace YouTubeVideoPlayer.AudioCues
                 }
             }
 
-            var version = file.Property("version", StringComparison.OrdinalIgnoreCase)?.Value is JValue { Type: JTokenType.Integer } v
-                ? v.Value<int>()
-                : AudioCueSettings.CurrentVersion;
-            return new AudioCueLoadResult(settings, problems, IsNewerVersion: version > AudioCueSettings.CurrentVersion);
+            return new AudioCueLoadResult(settings, problems, IsNewerVersion: IsNewer(file));
         }
+
+        /// <summary>Whether the file says it is from a newer version (a whole number too large for <see cref="int"/> as well).</summary>
+        private static bool IsNewer(JObject file) =>
+            file.Property("version", StringComparison.OrdinalIgnoreCase)?.Value is JValue { Type: JTokenType.Integer } version
+            && (version.Value is not long number || number > AudioCueSettings.CurrentVersion);
 
         private void TryCreate(AudioCueSettings settings)
         {
