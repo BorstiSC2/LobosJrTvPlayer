@@ -42,7 +42,7 @@ namespace YouTubeVideoPlayer.Twitch.Commands
                 new PauseCommand(playback, Cooldown(cooldowns.PlaybackControl)),
                 new ShuffleStatusCommand(playlists, Cooldown(cooldowns.ShuffleStatus)),
                 new ToggleShuffleCommand(log, playlists, Cooldown(cooldowns.ToggleShuffle)),
-                new PlaylistCommand(playlists, Cooldown(cooldowns.Playlist)),
+                new PlaylistCommand(playback, playlists, playlists, Cooldown(cooldowns.Playlist)),
                 new SkipPlaylistCommand(log, playlists, Cooldown(cooldowns.PlaybackControl)),
                 new PlaylistShuffleStatusCommand(playlists, Cooldown(cooldowns.PlaylistShuffleStatus)),
                 new TogglePlaylistShuffleCommand(log, playlists, Cooldown(cooldowns.TogglePlaylistShuffle)),

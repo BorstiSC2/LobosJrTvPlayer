@@ -206,6 +206,19 @@ namespace YouTubeVideoPlayer.Playlists
         /// <summary>Whether a video is one of those the player picks from now.</summary>
         public bool IsInPool(string videoId) => _pool.Contains(videoId);
 
+        /// <summary>
+        /// The playlist a video is from. It is not always the selected one: all playlists may be combined, and after an
+        /// automatic swap the last video of the previous playlist still plays to its end.
+        /// </summary>
+        public VideoOrigin? FindOrigin(string videoId)
+        {
+            var playlist = SelectedPlaylist is { } selected && selected.VideoIds.Contains(videoId)
+                ? selected
+                : _playlists.FirstOrDefault(p => p.VideoIds.Contains(videoId));
+
+            return playlist == null ? null : new VideoOrigin(playlist.Title, SelectedKey == null || playlist.Shuffle);
+        }
+
         #region Automatic swap
 
         /// <summary>The automatic swap is turned on (it only acts while <see cref="CanAutoSwap"/> is <c>true</c>).</summary>

@@ -131,7 +131,7 @@ The bot joins a Twitch channel's chat and reacts to these commands:
 | `!play` | privileged | Continues a paused video, or starts the first video while the player still waits for the first Play |
 | `!shufflestatus` | everyone | Tells whether the current playlist is shuffled (random order) or plays in playlist order |
 | `!toggleshuffle` | privileged | Switches the current playlist between random and playlist order, saves it and posts the new status |
-| `!playlist` | everyone | Replies `Current playlist: "<name>" (shuffled)` or `(in playlist order)` |
+| `!playlist` | everyone | Replies `Current playlist: "<name>" (shuffled)` or `(in playlist order)`: the playlist the current video is from, also while all playlists are combined |
 | `!skipplaylist` | privileged | Switches to the next playlist now (the current video is skipped); the bot then announces `New Playlist has begun: <name>` |
 | `!playlistshufflestatus` | everyone | Tells whether the next playlist is picked at random or the playlists take turns in the order of the list |
 | `!toggleplaylistshuffle` | privileged | Switches between a random next playlist and the order of the list (like the switch in the playlist dialog) and posts the new value |
